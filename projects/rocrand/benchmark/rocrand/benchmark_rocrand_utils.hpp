@@ -18,12 +18,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-#ifndef ROCRAND_BENCHMARK_ROCRAND_UTILS_HPP_
-#define ROCRAND_BENCHMARK_ROCRAND_UTILS_HPP_
+#pragma once
 
-#include "benchmark_utils.hpp"
-
-#include <benchmark/benchmark.h>
+#include "primbench.hpp"
 
 #include <rocrand/rocrand.h>
 
@@ -43,14 +40,17 @@
     }                                                                                          \
     while(0)
 
-inline void add_common_benchmark_rocrand_info()
-{
-    int version;
-    ROCRAND_CHECK(rocrand_get_version(&version));
-    benchmark::AddCustomContext("rocrand_version", std::to_string(version));
-
-    add_common_benchmark_info();
-}
+#define HIP_CHECK(condition)                                                            \
+    do                                                                                  \
+    {                                                                                   \
+        hipError_t error_ = condition;                                                  \
+        if(error_ != hipSuccess)                                                        \
+        {                                                                               \
+            std::cout << "HIP error: " << error_ << " line: " << __LINE__ << std::endl; \
+            exit(error_);                                                               \
+        }                                                                               \
+    }                                                                                   \
+    while(0)
 
 inline std::string engine_name(const rocrand_rng_type rng_type)
 {
@@ -81,10 +81,10 @@ inline std::string engine_name(const rocrand_rng_type rng_type)
     // clang-format on
 }
 
-struct benchmark_config
-{
-    std::size_t bytes{};
-    double      lambda{};
-};
-
-#endif // ROCRAND_BENCHMARK_ROCRAND_UTILS_HPP_
+PRIMBENCH_REGISTER_TYPE(uint8_t, "u8")
+PRIMBENCH_REGISTER_TYPE(uint16_t, "u16")
+PRIMBENCH_REGISTER_TYPE(uint32_t, "u32")
+PRIMBENCH_REGISTER_TYPE(unsigned long long, "u64")
+PRIMBENCH_REGISTER_TYPE(float, "f32")
+PRIMBENCH_REGISTER_TYPE(double, "f64")
+PRIMBENCH_REGISTER_TYPE(__half, "half")

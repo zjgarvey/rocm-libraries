@@ -20,9 +20,14 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-# Benchmarks
+execute_process(
+  COMMAND ${GIT_EXECUTABLE} rev-parse --short HEAD
+  WORKING_DIRECTORY ${CMAKE_CURRENT_LIST_DIR}
+  OUTPUT_VARIABLE COMMIT_HASH
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
 
-function(add_rocrand_benchmark benchmark_src legacy)
+function(add_benchmark benchmark_src legacy)
   get_filename_component(BENCHMARK_TARGET ${benchmark_src} NAME_WE)
   add_executable(${BENCHMARK_TARGET} ${benchmark_src})
 
@@ -40,6 +45,17 @@ function(add_rocrand_benchmark benchmark_src legacy)
   target_link_libraries(${BENCHMARK_TARGET} rocrand)
   if(NOT legacy)
     target_link_libraries(${BENCHMARK_TARGET} benchmark::benchmark)
+  endif()
+
+  target_include_directories(${BENCHMARK_TARGET} PRIVATE ../../../shared/primbench)
+
+  target_compile_definitions(${BENCHMARK_TARGET} PUBLIC COMMIT_HASH="${COMMIT_HASH}")
+
+  find_library(AMDSMI_LIB NAMES amd_smi)
+  if(AMDSMI_LIB)
+    target_link_libraries(${BENCHMARK_TARGET} ${AMDSMI_LIB})
+  else()
+    message(FATAL_ERROR "AMD SMI is not installed")
   endif()
 
   set_target_properties(${BENCHMARK_TARGET}
@@ -63,20 +79,14 @@ function(add_rocrand_benchmark benchmark_src legacy)
   endif()
 endfunction()
 
-add_rocrand_benchmark("benchmark_rocrand_host_api.cpp" OFF)
-add_rocrand_benchmark("benchmark_rocrand_device_api.cpp" OFF)
-if(HIP_COMPILER STREQUAL "nvcc")
-  add_rocrand_benchmark("benchmark_curand_host_api.cpp" OFF)
-  add_rocrand_benchmark("benchmark_curand_device_api.cpp" OFF)
-endif()
+# rocrand
+add_benchmark("rocrand/benchmark_rocrand_host_api.cpp" OFF)
+add_benchmark("rocrand/benchmark_rocrand_device_api.cpp" OFF)
 
-if(BUILD_LEGACY_BENCHMARK)
-  add_rocrand_benchmark("benchmark_rocrand_generate.cpp" ON)
-  add_rocrand_benchmark("benchmark_rocrand_kernel.cpp"   ON)
-  if(HIP_COMPILER STREQUAL "nvcc")
-    add_rocrand_benchmark("benchmark_curand_generate.cpp" ON)
-    add_rocrand_benchmark("benchmark_curand_kernel.cpp"   ON)
-  endif()
+# curand
+if(HIP_COMPILER STREQUAL "nvcc")
+  add_benchmark("curand/benchmark_curand_host_api.cpp" OFF)
+  add_benchmark("curand/benchmark_curand_device_api.cpp" OFF)
 endif()
 
 if(BUILD_BENCHMARK_TUNING)
