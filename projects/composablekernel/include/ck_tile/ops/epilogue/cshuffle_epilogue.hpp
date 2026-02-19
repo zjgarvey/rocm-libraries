@@ -116,7 +116,7 @@ struct CShuffleEpilogue
     static constexpr index_t isCTransposed = Problem::isCTransposed;
     static constexpr bool FixedVectorSize  = Problem::FixedVectorSize;
     static constexpr bool TiledMMAPermuteN = Problem::TiledMMAPermuteN;
-#ifdef __gfx95__
+#ifdef __gfx950__
     static constexpr bool EightWave = (MWave * NWave == 8);
 #else
     static constexpr bool EightWave = false;
