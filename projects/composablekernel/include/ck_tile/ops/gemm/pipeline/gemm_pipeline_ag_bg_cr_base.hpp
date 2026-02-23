@@ -136,6 +136,20 @@ struct GemmPipelineAgBgCrImplBase
         return make_tuple(std::move(a_lds_block), std::move(b_lds_block));
     }
 
+    template <typename OverrideADataType = ADataType, typename OverrideBDataType = BDataType>
+    CK_TILE_DEVICE auto GetABLdsTensorViewsPingPongEmpty() const
+    {
+        constexpr auto LDS = address_space_enum::lds;
+        auto lds_a         = make_tensor_view<LDS>(static_cast<ADataType*>(nullptr),
+                                           Policy::template MakeALdsBlockDescriptor<Problem>());
+        auto lds_b         = make_tensor_view<LDS>(static_cast<BDataType*>(nullptr),
+                                           Policy::template MakeBLdsBlockDescriptor<Problem>());
+        auto lds_b_read =
+            make_tensor_view<LDS>(static_cast<BDataType*>(nullptr),
+                                  Policy::template MakeBLdsReadBlockDescriptor<Problem>());
+        return make_tuple(std::move(lds_a), std::move(lds_b), std::move(lds_b_read));
+    }
+
     template <typename DramBlockWindowTmp,
               typename std::enable_if_t<is_detected<is_tuple, DramBlockWindowTmp>::value, bool>* =
                   nullptr>
@@ -273,6 +287,35 @@ struct GemmPipelineAgBgCrImplBase
                           std::move(a_lds_gemm_window));
     }
 
+    template <
+        typename ADramBlockWindowTmp,
+        typename ALdsTensorView,
+        typename ALdsLoadTileDistr,
+        typename std::enable_if_t<!is_detected<is_tuple, ALdsTensorView>::value, bool>* = nullptr>
+    CK_TILE_DEVICE constexpr auto
+    GetAWindowsAsyncPingPong(const ADramBlockWindowTmp& a_dram_block_window_tmp,
+                             const ALdsTensorView& a_lds_block_view,
+                             const ALdsLoadTileDistr& a_lds_load_tile_distr,
+                             const array<index_t, 2>& offset = {0, 0}) const
+    {
+        // A DRAM tile window for load
+        constexpr auto a_copy_distr = Policy::template MakeADramTileDistribution<Problem>();
+        auto a_copy_dram_window     = make_tile_window(
+            Policy::template MakeAsyncLoadADramWindow<Problem>(a_dram_block_window_tmp),
+            a_copy_distr);
+
+        // Create LDS windows
+        constexpr auto a_lds_size = number_tuple<MPerBlock, KPerBlock>{};
+        auto a_copy_lds_window =
+            make_tile_window(a_lds_block_view, a_lds_size, offset, a_copy_distr);
+        auto a_lds_gemm_window =
+            make_tile_window(a_lds_block_view, a_lds_size, offset, a_lds_load_tile_distr);
+
+        return make_tuple(std::move(a_copy_dram_window),
+                          std::move(a_copy_lds_window),
+                          std::move(a_lds_gemm_window));
+    }
+
     // Unified GetAWindows that supports 1, 2, or 3 LDS buffers
     template <typename ADramBlockWindowTmp,
               typename ALdsTensorViewsTuple,
@@ -350,6 +393,45 @@ struct GemmPipelineAgBgCrImplBase
         // Create LDS windows
         auto [b_copy_lds_window, b_lds_gemm_window] =
             MakeBLdsWindows(b_lds_block_view, b_lds_load_tile_distr);
+
+        return make_tuple(std::move(b_copy_dram_window),
+                          std::move(b_copy_lds_window),
+                          std::move(b_lds_gemm_window));
+    }
+
+    template <
+        typename BDramBlockWindowTmp,
+        typename BLdsTensorView,
+        typename BLDSReadTensorView,
+        typename BLdsLoadTileDistr,
+        bool Preshuffle,
+        typename std::enable_if_t<!is_detected<is_tuple, BLdsTensorView>::value, bool>* = nullptr>
+    CK_TILE_DEVICE constexpr auto
+    GetBWindowsAsyncPingPong(const BDramBlockWindowTmp& b_dram_block_window_tmp,
+                             const BLdsTensorView& b_lds_block_view,
+                             const BLDSReadTensorView& b_lds_read_block_view,
+                             const BLdsLoadTileDistr& b_lds_load_tile_distr,
+                             bool_constant<Preshuffle>       = {},
+                             const array<index_t, 2>& offset = {0, 0}) const
+    {
+        // A DRAM tile window for load
+        constexpr auto b_copy_distr = Policy::template MakeBDramTileDistribution<Problem>();
+        auto b_copy_dram_window     = make_tile_window(
+            Policy::template MakeAsyncLoadBDramWindow<Problem>(b_dram_block_window_tmp),
+            b_copy_distr);
+
+        // Create LDS windows
+        constexpr index_t WarpTileN = BlockGemmShape::WarpTile::at(number<1>{});
+        constexpr auto b_lds_size =
+            number_tuple<(Preshuffle ? NPerBlock / WarpTileN : NPerBlock),
+                         (Preshuffle ? KPerBlock * WarpTileN : KPerBlock)>{};
+
+        constexpr auto b_lds_read_size = number_tuple<NPerBlock, KPerBlock>{};
+
+        auto b_copy_lds_window =
+            make_tile_window(b_lds_block_view, b_lds_size, offset, b_copy_distr);
+        auto b_lds_gemm_window =
+            make_tile_window(b_lds_read_block_view, b_lds_read_size, offset, b_lds_load_tile_distr);
 
         return make_tuple(std::move(b_copy_dram_window),
                           std::move(b_copy_lds_window),

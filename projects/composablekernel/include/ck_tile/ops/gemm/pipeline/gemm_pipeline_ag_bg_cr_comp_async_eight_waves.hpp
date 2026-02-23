@@ -101,9 +101,6 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
 
     static constexpr auto Scheduler = Problem::Scheduler;
 
-    static constexpr auto is_a_load_tr_v = bool_constant<PipelineImplBase::is_a_load_tr>{};
-    static constexpr auto is_b_load_tr_v = bool_constant<PipelineImplBase::is_b_load_tr>{};
-
     [[nodiscard]] CK_TILE_HOST static const std::string GetPipelineName()
     {
         // clang-format off
@@ -144,44 +141,53 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
     {
         using Base = PipelineImplBase;
 
-        CK_TILE_DEVICE static constexpr auto HotLoopScheduler()
+        template <typename DataType, typename DstBlockWindow, typename SrcTileWindow>
+        CK_TILE_DEVICE void GlobalPrefetchAsync(DataType* smem,
+                                                DstBlockWindow& dts_block_window,
+                                                SrcTileWindow& dram_tile_window) const
         {
-            // TODO
+            constexpr auto NEG1 = number<-1>{};
+            dts_block_window.set_bottom_tensor_view_data_ptr(smem);
+            async_load_tile(dts_block_window, dram_tile_window, NEG1, false_type{}, true_type{});
         }
 
-        template <bool HasHotLoop,
-                  TailNumber TailNum,
-                  typename AsDramBlockWindowTmp,
-                  typename BsDramBlockWindowTmp,
-                  typename AElementFunction,
-                  typename BElementFunction,
-                  typename std::enable_if_t<!is_detected<is_tuple, AsDramBlockWindowTmp>::value &&
-                                                !is_detected<is_tuple, BsDramBlockWindowTmp>::value,
-                                            bool>* = nullptr>
-        CK_TILE_DEVICE auto operator()(const AsDramBlockWindowTmp& a_dram_block_window_tmp,
-                                       const AElementFunction& a_element_func,
-                                       const BsDramBlockWindowTmp& b_dram_block_window_tmp,
-                                       const BElementFunction& b_element_func,
-                                       index_t num_loop,
-                                       void* __restrict__ p_smem) const
+        template <typename DataType, typename DstBlockTile, typename SrcTileWindow>
+        CK_TILE_DEVICE void LocalPrefetchA(DataType* smem,
+                                           DstBlockTile& dst_block_tile,
+                                           SrcTileWindow& lds_tile_window) const
         {
-            //  ping-pong swap for lds access
-            const index_t warp_group_id = get_warp_id() / (MWarps * NWarps * KWarps / warp_groups);
-            const bool is_ping          = warp_group_id == 0;
-            const bool is_pong          = warp_group_id != 0;
-            const auto smem             = reinterpret_cast<uint8_t*>(p_smem);
-            constexpr index_t lds_0_offset = 0;
-            constexpr index_t lds_1_offset = lds_0_offset +
-                                             Policy::template GetSmemSizeA<Problem>() +
-                                             Policy::template GetSmemSizeB<Problem>();
+            lds_tile_window.set_bottom_tensor_view_data_ptr(smem);
+            lds_tile_window.load(dst_block_tile, number<-1>{}, true_type{}, true_type{});
+        }
 
-            return operator()<HasHotLoop, TailNum>(a_dram_block_window_tmp,
-                                                   a_element_func,
-                                                   b_dram_block_window_tmp,
-                                                   b_element_func,
-                                                   num_loop,
-                                                   smem + (is_ping ? lds_0_offset : lds_1_offset),
-                                                   smem + (is_pong ? lds_0_offset : lds_1_offset));
+        template <typename DataType, typename DstBlockTile, typename SrcTileWindow>
+        CK_TILE_DEVICE void LocalPrefetchB(DataType* smem,
+                                           DstBlockTile& dst_block_tile,
+                                           SrcTileWindow& lds_tile_window) const
+        {
+            lds_tile_window.set_bottom_tensor_view_data_ptr(smem);
+            static_for_product<number<NIterPerWarp>, number<KIterPerWarp>>{}(
+                [&](auto nIter, auto kIter) {
+                    lds_tile_window.load_with_offset(
+                        number_tuple<WarpGemm::kN * nIter, WarpGemm::kK * kIter>{},
+                        dst_block_tile[nIter][kIter],
+                        number<-1>{},
+                        true_type{},
+                        true_type{});
+                });
+        }
+
+        CK_TILE_DEVICE static constexpr auto HotLoopScheduler()
+        {
+            __builtin_amdgcn_sched_group_barrier(0x008, 1, 0); // MFMA
+            __builtin_amdgcn_sched_group_barrier(0x008, 1, 0); // MFMA
+            __builtin_amdgcn_sched_group_barrier(0x008, 1, 0); // MFMA
+            s_waitcnt_lgkm<4>();
+            __builtin_amdgcn_sched_group_barrier(0x004, 1, 0); // lgkmcnt / SALU
+            static_for<0, MFMA_INST - 3, 1>{}([&](auto) {
+                __builtin_amdgcn_sched_group_barrier(0x008, 1, 0); // MFMA
+            });
+            __builtin_amdgcn_sched_barrier(0);
         }
 
         template <bool HasHotLoop,
@@ -248,41 +254,25 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
             const auto smem01 = make_array(reinterpret_cast<uint8_t*>(p_smem0),
                                            reinterpret_cast<uint8_t*>(p_smem1));
 
-            constexpr auto LDS = address_space_enum::lds;
-            auto lds_a         = make_tensor_view<LDS>(static_cast<ADataType*>(nullptr),
-                                               Policy::template MakeALdsBlockDescriptor<Problem>());
-            auto lds_b         = make_tensor_view<LDS>(static_cast<BDataType*>(nullptr),
-                                               Policy::template MakeBLdsBlockDescriptor<Problem>());
-            auto lds_b_read =
-                make_tensor_view<LDS>(static_cast<BDataType*>(nullptr),
-                                      Policy::template MakeBLdsReadBlockDescriptor<Problem>());
-
-            constexpr auto lds_offset_a = 0;
-            constexpr auto lds_offset_b = lds_offset_a + Policy::template GetSmemSizeA<Problem>();
+            auto&& [lds_a, lds_b, lds_b_read] = Base::GetABLdsTensorViewsPingPongEmpty();
 
             constexpr auto a_load_distr =
                 make_static_tile_distribution(BlockGemm::MakeABlockDistributionEncode());
             constexpr auto b_load_distr =
                 make_static_tile_distribution(BlockGemm::MakeBBlockDistributionEncode());
-            constexpr auto a_copy_distr = Policy::template MakeADramTileDistribution<Problem>();
-            constexpr auto b_copy_distr = Policy::template MakeBDramTileDistribution<Problem>();
-            constexpr auto a_lds_size   = number_tuple<MPerBlock, KPerBlock>{};
-            constexpr auto b_lds_size =
-                number_tuple<(Preshuffle ? NPerBlock / WarpTileN : NPerBlock),
-                             (Preshuffle ? KPerBlock * WarpTileN : KPerBlock)>{};
-            constexpr auto b_lds_read_size = number_tuple<NPerBlock, KPerBlock>{};
 
-            auto a_copy_dram_window = make_tile_window(
-                Policy::template MakeAsyncLoadADramWindow<Problem>(a_dram_block_window_tmp),
-                a_copy_distr);
-            auto b_copy_dram_window = make_tile_window(
-                Policy::template MakeAsyncLoadBDramWindow<Problem>(b_dram_block_window_tmp),
-                b_copy_distr);
-            auto a_copy_lds_window = make_tile_window(lds_a, a_lds_size, {0, 0}, a_copy_distr);
-            auto b_copy_lds_window = make_tile_window(lds_b, b_lds_size, {0, 0}, b_copy_distr);
-            auto a_lds_gemm_window = make_tile_window(lds_a, a_lds_size, {0, 0}, a_load_distr);
-            auto b_lds_gemm_window =
-                make_tile_window(lds_b_read, b_lds_read_size, {0, 0}, b_load_distr);
+            auto&& [a_copy_dram_window, a_copy_lds_window, a_lds_gemm_window] =
+                Base::GetAWindowsAsyncPingPong(a_dram_block_window_tmp, lds_a, a_load_distr);
+
+            auto&& [b_copy_dram_window, b_copy_lds_window, b_lds_gemm_window] =
+                Base::GetBWindowsAsyncPingPong(b_dram_block_window_tmp,
+                                               lds_b,
+                                               lds_b_read,
+                                               b_load_distr,
+                                               bool_constant<Preshuffle>{});
+
+            constexpr auto lds_offset_a = 0;
+            constexpr auto lds_offset_b = lds_offset_a + Policy::template GetSmemSizeA<Problem>();
 
             auto block_gemm   = BlockGemm();
             auto c_block_tile = block_gemm.MakeCBlockTile();
@@ -290,61 +280,40 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
             typename BlockGemm::ALdsTile a_block_tile;
             typename BlockGemm::BLdsTile b_block_tile;
 
-            // Lambdas
-            auto load_global = [&](index_t i) {
-                constexpr auto NEG1 = number<-1>{};
-                a_copy_lds_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<ADataType*>(smem01[i] + lds_offset_a));
-                async_load_tile(
-                    a_copy_lds_window, a_copy_dram_window, NEG1, false_type{}, true_type{});
+            using ADramTileWindowStep = typename decltype(a_copy_dram_window)::BottomTensorIndex;
+            using BDramTileWindowStep = typename decltype(b_copy_dram_window)::BottomTensorIndex;
 
-                b_copy_lds_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<BDataType*>(smem01[i] + lds_offset_b));
-                async_load_tile(
-                    b_copy_lds_window, b_copy_dram_window, NEG1, false_type{}, true_type{});
+            constexpr ADramTileWindowStep a_move_step = {0, KPerBlock};
+            constexpr BDramTileWindowStep b_move_step = {0,
+                                                         Preshuffle ? kflatKPerBlock : KPerBlock};
+
+            // -------
+            // Lambdas
+            // -------
+            auto load_global = [&](index_t i) {
+                ADataType* smem_a = reinterpret_cast<ADataType*>(smem01[i] + lds_offset_a);
+                GlobalPrefetchAsync(smem_a, a_copy_lds_window, a_copy_dram_window);
+
+                BDataType* smem_b = reinterpret_cast<BDataType*>(smem01[i] + lds_offset_b);
+                GlobalPrefetchAsync(smem_b, b_copy_lds_window, b_copy_dram_window);
             };
-            constexpr typename decltype(a_copy_dram_window)::BottomTensorIndex a_move_step = //
-                {0, KPerBlock};
-            constexpr typename decltype(b_copy_dram_window)::BottomTensorIndex b_move_step = //
-                {0, Preshuffle ? kflatKPerBlock : KPerBlock};
+
             auto move_global = [&]() {
                 move_tile_window(a_copy_dram_window, a_move_step);
                 move_tile_window(b_copy_dram_window, b_move_step);
             };
-            auto load_local = [&](index_t i) {
-                a_lds_gemm_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<ADataType*>(smem01[i] + lds_offset_a));
-                a_lds_gemm_window.load(a_block_tile, number<-1>{}, true_type{}, true_type{});
 
-                b_lds_gemm_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<BDataType*>(smem01[i] + lds_offset_b));
-                static_for_product<number<NIterPerWarp>, number<KIterPerWarp>>{}(
-                    [&](auto nIter, auto kIter) {
-                        b_lds_gemm_window.load_with_offset(
-                            number_tuple<WarpGemm::kN * nIter, WarpGemm::kK * kIter>{},
-                            b_block_tile[nIter][kIter],
-                            number<-1>{},
-                            true_type{},
-                            true_type{});
-                    });
+            auto load_local = [&](index_t i) {
+                ADataType* smem_a = reinterpret_cast<ADataType*>(smem01[i] + lds_offset_a);
+                LocalPrefetchA(smem_a, a_block_tile, a_lds_gemm_window);
+
+                BDataType* smem_b = reinterpret_cast<BDataType*>(smem01[i] + lds_offset_b);
+                LocalPrefetchB(smem_b, b_block_tile, b_lds_gemm_window);
             };
 
             auto calc_gemm = [&]() {
                 block_gemm(c_block_tile, a_block_tile, b_block_tile);
-
-                __builtin_amdgcn_sched_group_barrier(0x008, 1, 0);
-                __builtin_amdgcn_sched_group_barrier(0x008, 1, 0);
-                __builtin_amdgcn_sched_group_barrier(0x002, MIterPerWarp, 0);
-                __builtin_amdgcn_sched_group_barrier(0x008, 1, 0);
-                s_waitcnt_lgkm<4>();
-                __builtin_amdgcn_sched_group_barrier(0x004, 1, 0); // lgkmcnt
-                static_for<0, MFMA_INST - 3, 1>{}([&](auto) {
-                    __builtin_amdgcn_sched_group_barrier(0x008, 1, 0);
-                    __builtin_amdgcn_sched_group_barrier(0x002, 4, 0);
-                });
-                __builtin_amdgcn_sched_group_barrier(0x002, 12, 0);
-
-                __builtin_amdgcn_sched_barrier(0);
+                HotLoopScheduler();
             };
 
             auto main_body = [&](auto tic, auto toc) {
@@ -354,44 +323,28 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
                 s_nop();
                 calc_gemm(); // tic
 
-                s_waitcnt</*vmcnt*/ 0>();
                 move_tile_window(a_copy_dram_window, a_move_step);
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load();
 
                 __builtin_amdgcn_sched_barrier(0);
 
-                constexpr auto NEG1 = number<-1>{};
-                a_copy_lds_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<ADataType*>(smem01[tic] + lds_offset_a));
-                async_load_tile(
-                    a_copy_lds_window, a_copy_dram_window, NEG1, false_type{}, true_type{});
+                ADataType* smem_a_tic = reinterpret_cast<ADataType*>(smem01[tic] + lds_offset_a);
+                GlobalPrefetchAsync(smem_a_tic, a_copy_lds_window, a_copy_dram_window);
 
                 __builtin_amdgcn_s_setprio(0);
                 move_tile_window(b_copy_dram_window, b_move_step);
 
-                a_lds_gemm_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<ADataType*>(smem01[toc] + lds_offset_a));
-                a_lds_gemm_window.load(a_block_tile, number<-1>{}, true_type{}, true_type{});
+                ADataType* smem_a_toc = reinterpret_cast<ADataType*>(smem01[toc] + lds_offset_a);
+                LocalPrefetchA(smem_a_toc, a_block_tile, a_lds_gemm_window);
 
-                b_copy_lds_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<BDataType*>(smem01[tic] + lds_offset_b));
-                async_load_tile(
-                    b_copy_lds_window, b_copy_dram_window, NEG1, false_type{}, true_type{});
+                BDataType* smem_b_tic = reinterpret_cast<BDataType*>(smem01[tic] + lds_offset_b);
+                GlobalPrefetchAsync(smem_b_tic, b_copy_lds_window, b_copy_dram_window);
 
-                b_lds_gemm_window.set_bottom_tensor_view_data_ptr(
-                    reinterpret_cast<BDataType*>(smem01[toc] + lds_offset_b));
-                static_for_product<number<NIterPerWarp>, number<KIterPerWarp>>{}(
-                    [&](auto nIter, auto kIter) {
-                        b_lds_gemm_window.load_with_offset(
-                            number_tuple<WarpGemm::kN * nIter, WarpGemm::kK * kIter>{},
-                            b_block_tile[nIter][kIter],
-                            number<-1>{},
-                            true_type{},
-                            true_type{});
-                    });
+                BDataType* smem_b_toc = reinterpret_cast<BDataType*>(smem01[toc] + lds_offset_b);
+                LocalPrefetchB(smem_b_toc, b_block_tile, b_lds_gemm_window);
+
                 __builtin_amdgcn_sched_barrier(0);
-                s_waitcnt</*vmcnt*/ B_LOAD_INST>();
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load<B_LOAD_INST>();
                 __builtin_amdgcn_sched_barrier(0);
             };
 
@@ -402,15 +355,13 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
             if(is_pong)
             {
                 load_global(1);
-                s_waitcnt</*vmcnt*/ B_LOAD_INST>();
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load<B_LOAD_INST>();
                 move_global();
             }
             __builtin_amdgcn_sched_barrier(0);
 
             clear_tile(c_block_tile);
-            s_waitcnt</*vmcnt*/ 0>();
-            __builtin_amdgcn_s_barrier();
+            block_sync_lds_direct_load();
             __builtin_amdgcn_sched_barrier(0);
 
             if constexpr(N_LOOP >= 2)
@@ -422,37 +373,46 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
                 load_global(0);
             }
             if(is_pong)
+            {
                 load_local(1);
-            s_waitcnt</*vmcnt*/ B_LOAD_INST>();
-            __builtin_amdgcn_s_barrier();
+            }
+            block_sync_lds_direct_load<B_LOAD_INST>();
             __builtin_amdgcn_sched_barrier(0);
 
             if(is_pong)
+            {
                 calc_gemm(); // 1
+            }
+
             if constexpr(N_LOOP >= 2)
+            {
                 move_global();
-            s_waitcnt</*vmcnt*/ 0>();
-            __builtin_amdgcn_s_barrier();
+            }
+            block_sync_lds_direct_load();
             __builtin_amdgcn_sched_barrier(0);
 
             if constexpr(N_LOOP >= 3)
             {
                 load_global(1);
                 load_local(0);
-                s_waitcnt</*vmcnt*/ B_LOAD_INST>();
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load<B_LOAD_INST>();
             }
 
             if constexpr(HasHotLoop)
             {
-                index_t loop_count = num_loop - 3 - 1;
-                while(0 < loop_count)
+                ignore = num_loop;
+                // index_t loop_count = num_loop - 3 - 1;
+                index_t loop_count = 4;
+                // while(0 < loop_count)
+                while(loop_count < num_loop)
                 {
+                    asm volatile(";; HotLoop Start ;;");
                     main_body(I0, I1);
-                    --loop_count;
 
                     main_body(I1, I0);
-                    --loop_count;
+
+                    loop_count += 2;
+                    asm volatile(";; HotLoop End ;;");
                 };
             }
             // tail
@@ -472,8 +432,7 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
             {
                 calc_gemm(); // tic
                 move_global();
-                s_waitcnt</*vmcnt*/ 0>();
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load();
                 __builtin_amdgcn_sched_barrier(0);
             }
 
@@ -484,14 +443,11 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
 
                 __builtin_amdgcn_sched_barrier(0);
                 load_local(toc);
-                s_waitcnt</*vmcnt*/ B_LOAD_INST>();
-
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load<B_LOAD_INST>();
                 __builtin_amdgcn_sched_barrier(0);
 
                 calc_gemm(); // toc
-                s_waitcnt</*vmcnt*/ 0>();
-                __builtin_amdgcn_s_barrier();
+                block_sync_lds_direct_load();
                 __builtin_amdgcn_sched_barrier(0);
             }
 
@@ -505,6 +461,41 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
             }
 
             return c_block_tile;
+        }
+
+        template <bool HasHotLoop,
+                  TailNumber TailNum,
+                  typename AsDramBlockWindowTmp,
+                  typename BsDramBlockWindowTmp,
+                  typename AElementFunction,
+                  typename BElementFunction,
+                  typename std::enable_if_t<!is_detected<is_tuple, AsDramBlockWindowTmp>::value &&
+                                                !is_detected<is_tuple, BsDramBlockWindowTmp>::value,
+                                            bool>* = nullptr>
+        CK_TILE_DEVICE auto operator()(const AsDramBlockWindowTmp& a_dram_block_window_tmp,
+                                       const AElementFunction& a_element_func,
+                                       const BsDramBlockWindowTmp& b_dram_block_window_tmp,
+                                       const BElementFunction& b_element_func,
+                                       index_t num_loop,
+                                       void* __restrict__ p_smem) const
+        {
+            //  ping-pong swap for lds access
+            const index_t warp_group_id = get_warp_id() / (MWarps * NWarps * KWarps / warp_groups);
+            const bool is_ping          = warp_group_id == 0;
+            const bool is_pong          = warp_group_id != 0;
+            const auto smem             = reinterpret_cast<uint8_t*>(p_smem);
+            constexpr index_t lds_0_offset = 0;
+            constexpr index_t lds_1_offset = lds_0_offset +
+                                             Policy::template GetSmemSizeA<Problem>() +
+                                             Policy::template GetSmemSizeB<Problem>();
+
+            return operator()<HasHotLoop, TailNum>(a_dram_block_window_tmp,
+                                                   a_element_func,
+                                                   b_dram_block_window_tmp,
+                                                   b_element_func,
+                                                   num_loop,
+                                                   smem + (is_ping ? lds_0_offset : lds_1_offset),
+                                                   smem + (is_pong ? lds_0_offset : lds_1_offset));
         }
     };
 
@@ -537,6 +528,14 @@ struct GemmPipelineAgBgCrCompAsyncEightWaves : public BaseGemmPipelineAgBgCrComp
         };
 
         return Base::TailHandler(RunPipeline, has_hot_loop, tail_number);
+
+        // return PipelineImpl<Scheduler>{}.template operator()<true, TailNumber::Even>(
+        //     a_dram_block_window_tmp[I0],
+        //     a_element_func,
+        //     b_dram_block_window_tmp[I0],
+        //     b_element_func,
+        //     num_loop,
+        //     p_smem);
     }
 };
 } // namespace ck_tile

@@ -37,7 +37,34 @@ struct GemmPipelineAgBgCrCompAsyncEightWavesPolicy
     using BlockWarps     = typename BlockGemmShape::BlockWarps;
     using WarpTile       = typename BlockGemmShape::WarpTile;
 
-    static constexpr bool Preshuffle    = Problem::Preshuffle;
+    template <typename T>
+    using has_preshuffle_type = decltype(T::Preshuffle);
+    template <typename T>
+    using has_preshuffleb_type = decltype(T::PreshuffleB);
+
+    static constexpr bool IsPreshuffle = [] {
+        if constexpr(is_detected<has_preshuffle_type, Problem>{})
+        {
+            return Problem::Preshuffle;
+        }
+        else
+        {
+            return false;
+        }
+    }();
+
+    static constexpr bool IsPreshuffleB = [] {
+        if constexpr(is_detected<has_preshuffleb_type, Problem>{})
+        {
+            return Problem::PreshuffleB;
+        }
+        else
+        {
+            return false;
+        }
+    }();
+
+    static constexpr bool Preshuffle    = IsPreshuffle || IsPreshuffleB;
     static constexpr index_t BlockSize  = Problem::kBlockSize;
     static constexpr index_t MPerBlock  = BlockGemmShape::kM;
     static constexpr index_t NPerBlock  = BlockGemmShape::kN;
