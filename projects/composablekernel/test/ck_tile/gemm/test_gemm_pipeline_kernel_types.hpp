@@ -22,8 +22,8 @@ using CompV3    = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType:
 using CompV4    = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompV4>;
 using CompV6    = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompV6>;
 using CompAsync = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompAsync>;
-using CompAsyncEightWarps =
-    ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompAsyncEightWarps>;
+using CompAsyncEightWaves =
+    ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompAsyncEightWaves>;
 
 using Persistent    = std::true_type;
 using NonPersistent = std::false_type;
@@ -229,7 +229,7 @@ using CompAsyncConfig = std::tuple<ALayout,
                                    CompAsync>;
 
 template <typename ALayout, typename BLayout, typename CLayout, typename InputType>
-using CompAsyncEightWarpsConfig = std::tuple<ALayout,
+using CompAsyncEightWavesConfig = std::tuple<ALayout,
                                              BLayout,
                                              CLayout,
                                              InputType, // AType
@@ -243,7 +243,7 @@ using CompAsyncEightWarpsConfig = std::tuple<ALayout,
                                              I16,       // NWarpTileSize
                                              I128,      // KWarpTileSize
                                              Intrawave,
-                                             CompAsyncEightWarps>;
+                                             CompAsyncEightWaves>;
 
 using KernelTypesCompAsync = ::testing::Types<CompAsyncConfig<Row, Row, Row, F16>,
                                               CompAsyncConfig<Row, Col, Row, F16>,
@@ -254,8 +254,8 @@ using KernelTypesCompAsync = ::testing::Types<CompAsyncConfig<Row, Row, Row, F16
                                               CompAsyncConfig<Col, Row, Row, F8>,
                                               CompAsyncConfig<Col, Col, Row, F8>>;
 
-using KernelTypesCompAsyncEightWarps =
-    ::testing::Types<CompAsyncEightWarpsConfig<Row, Col, Row, F8>>;
+using KernelTypesCompAsyncEightWaves =
+    ::testing::Types<CompAsyncEightWavesConfig<Row, Col, Row, F8>>;
 // clang-format off
 
 using KernelTypesCompV6 = ::testing::Types<

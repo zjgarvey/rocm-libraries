@@ -279,7 +279,7 @@ struct GemmConfigABQuantPrefill : public GemmConfigQuantPrefill<PrecType>
 };
 
 template <typename PrecType>
-struct GemmConfigEightWarps : public GemmConfigABQuantPrefill<PrecType>
+struct GemmConfigEightWaves : public GemmConfigABQuantPrefill<PrecType>
 {
     static constexpr ck_tile::index_t M_Warp = 4;
     static constexpr ck_tile::index_t N_Warp = 2; // NWarps == 2 for ping-pong!
@@ -295,7 +295,7 @@ struct GemmConfigEightWarps : public GemmConfigABQuantPrefill<PrecType>
 };
 
 template <typename PrecType>
-struct GemmConfigPreshuffleBEightWarps : public GemmConfigEightWarps<PrecType>
+struct GemmConfigPreshuffleBEightWaves : public GemmConfigEightWaves<PrecType>
 {
     static constexpr bool PreshuffleB      = true;
     static constexpr bool DoubleSmemBuffer = true;

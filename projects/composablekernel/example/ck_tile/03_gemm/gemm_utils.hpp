@@ -138,7 +138,7 @@ struct GemmConfigComputeV3_2 : public GemmConfigBase
 };
 
 template <typename PrecType>
-struct GemmConfigEightWarps : public GemmConfigBase
+struct GemmConfigEightWaves : public GemmConfigBase
 {
     static constexpr ck_tile::index_t M_Warp = 4;
     static constexpr ck_tile::index_t N_Warp = 2; // NWarps == 2 for ping-pong!
@@ -427,7 +427,7 @@ template <>
 struct PipelineTypeTraits<ck_tile::GemmPipeline::COMPUTE_ASYNC>
 {
     template <typename PipelineProblem>
-    using GemmPipeline = ck_tile::GemmPipelineAgBgCrCompAsyncEightWarps<PipelineProblem>;
+    using GemmPipeline = ck_tile::GemmPipelineAgBgCrCompAsyncEightWaves<PipelineProblem>;
     template <typename PipelineProblem>
     using UniversalGemmPipeline = ck_tile::BaseGemmPipelineAgBgCrCompV3<PipelineProblem>;
 };

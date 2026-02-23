@@ -5,9 +5,9 @@
 
 #if defined(CK_USE_GFX950)
 template <typename T>
-using GemmConfig = GemmConfigEightWarps<T>;
+using GemmConfig = GemmConfigEightWaves<T>;
 template <typename T>
-using GemmConfigPrefill = GemmConfigPreshuffleBEightWarps<T>;
+using GemmConfigPrefill = GemmConfigPreshuffleBEightWaves<T>;
 #else
 template <typename T>
 using GemmConfig = GemmConfigABQuantPrefill<T>;
