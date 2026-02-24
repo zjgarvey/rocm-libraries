@@ -10,6 +10,7 @@
 #include "engines/plans/BatchnormApplicabilityChecks.hpp"
 #include "engines/plans/BatchnormFwdInferencePlan.hpp"
 #include "engines/plans/BatchnormFwdInferenceWithVariancePlan.hpp"
+#include "engines/plans/BatchnormFwdTrainingPlan.hpp"
 
 namespace hip_kernel_plugin
 {
@@ -175,6 +176,7 @@ bool BatchnormPlanBuilder::isApplicable(
 
         if(!opGraph.hasOnlySupportedAttributes(
                std::set<hipdnn_data_sdk::data_objects::NodeAttributes>{
+                   hipdnn_data_sdk::data_objects::NodeAttributes::BatchnormAttributes,
                    hipdnn_data_sdk::data_objects::NodeAttributes::BatchnormInferenceAttributes,
                    hipdnn_data_sdk::data_objects::NodeAttributes::
                        BatchnormInferenceAttributesVarianceExt}))
@@ -189,6 +191,10 @@ bool BatchnormPlanBuilder::isApplicable(
         {
             switch(node.attributes_type())
             {
+            case hipdnn_data_sdk::data_objects::NodeAttributes::BatchnormAttributes:
+                checkBatchnormFwdTrainingTensorConfigSupported(
+                    *node.attributes_as_BatchnormAttributes(), opGraph.getTensorMap());
+                break;
             case hipdnn_data_sdk::data_objects::NodeAttributes::BatchnormInferenceAttributes:
                 checkBatchnormInferenceTensorConfigSupported(
                     *node.attributes_as_BatchnormInferenceAttributes(), opGraph.getTensorMap());
@@ -345,6 +351,21 @@ void buildPlanInferenceWithVarianceSingleNode(
     executionContext.setPlan(std::move(plan));
 }
 
+void buildPlanFwdTrainingSingleNode(
+    [[maybe_unused]] const HipdnnEnginePluginHandle& handle,
+    const hipdnn_data_sdk::flatbuffer_utilities::IGraph& opGraph,
+    const hipdnn_data_sdk::flatbuffer_utilities::INodeWrapper& nodeWrapper,
+    HipdnnEnginePluginExecutionContext& executionContext)
+{
+    const auto& attr
+        = nodeWrapper.attributesAs<hipdnn_data_sdk::data_objects::BatchnormAttributes>();
+
+    BatchnormFwdTrainingParams params(attr, opGraph.getTensorMap());
+    auto plan = std::make_unique<BatchnormFwdTrainingPlan>(std::move(params),
+                                                           executionContext.benchmarkingEnabled());
+    executionContext.setPlan(std::move(plan));
+}
+
 void buildPlanFusedFwdInferenceActivation(
     [[maybe_unused]] const HipdnnHipKernelHandle& handle,
     const hipdnn_data_sdk::flatbuffer_utilities::IGraph& opGraph,
@@ -433,6 +454,10 @@ void BatchnormPlanBuilder::buildPlan(
         HIPDNN_PLUGIN_LOG_INFO(
             "Building batchnorm fwd inference with variance plan for node: " << nodeName);
         buildPlanInferenceWithVarianceSingleNode(handle, opGraph, nodeWrapper, executionContext);
+        break;
+    case hipdnn_data_sdk::data_objects::NodeAttributes::BatchnormAttributes:
+        HIPDNN_PLUGIN_LOG_INFO("Building batchnorm fwd training plan for node: " << nodeName);
+        buildPlanFwdTrainingSingleNode(handle, opGraph, nodeWrapper, executionContext);
         break;
     default:
         throw hipdnn_plugin_sdk::HipdnnPluginException(

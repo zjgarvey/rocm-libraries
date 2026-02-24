@@ -157,7 +157,9 @@ void BatchnormFwdInferencePlan::execute(const HipdnnHipKernelHandle& handle,
     }
     else
     {
-        throw std::runtime_error("Unsupported tensor dimension: " + std::to_string(xDims->size()));
+        throw hipdnn_plugin_sdk::HipdnnPluginException(HIPDNN_PLUGIN_STATUS_BAD_PARAM,
+                                                       "Unsupported tensor dimension: "
+                                                           + std::to_string(xDims->size()));
     }
 
     unsigned int in_cstride = static_cast<unsigned int>(h * w);
