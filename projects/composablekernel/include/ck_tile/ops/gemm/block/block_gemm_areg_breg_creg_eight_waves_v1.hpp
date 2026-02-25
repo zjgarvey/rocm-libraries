@@ -247,14 +247,14 @@ struct BlockGemmARegBRegCRegEightWavesV1
         });
     }
 
-    // C = A * B
-    template <typename ABlockTensor, typename BBlockTensor>
-    CK_TILE_DEVICE auto operator()(const ABlockTensor& a_block_tensor,
-                                   const BBlockTensor& b_block_tensor) const
+    template <typename CBlockTensor>
+    CK_TILE_DEVICE void operator()(CBlockTensor& c_block_tensor,
+                                   const ALdsTile& a_warp_tile_,
+                                   const BLdsTile& b_warp_tile_,
+                                   const null_tensor&,
+                                   const null_tensor&) const
     {
-        auto c_block_tensor = MakeCBlockTile();
-        operator()(c_block_tensor, a_block_tensor, b_block_tensor);
-        return c_block_tensor;
+        operator()(c_block_tensor, a_warp_tile_, b_warp_tile_);
     }
 };
 
