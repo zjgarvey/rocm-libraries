@@ -117,6 +117,7 @@ add_library(
     hip/HipKernel.cpp
     ${KERNEL_GENERATED_SOURCES}
     engines/plans/BatchnormPlanBuilder.cpp
+    engines/plans/BatchnormFwdTrainingPlanBuilder.cpp
     engines/plans/BatchnormFwdInferencePlan.cpp
     engines/plans/BatchnormFwdInferenceWithVariancePlan.cpp
     engines/plans/BatchnormFwdTrainingPlan.cpp

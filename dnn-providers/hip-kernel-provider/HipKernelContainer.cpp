@@ -3,6 +3,7 @@
 
 #include "HipKernelContainer.hpp"
 #include "engines/HipKernelEngine.hpp"
+#include "engines/plans/BatchnormFwdTrainingPlanBuilder.hpp"
 #include "engines/plans/BatchnormPlanBuilder.hpp"
 
 #include <hipdnn_data_sdk/logging/Logger.hpp>
@@ -37,8 +38,7 @@ const std::vector<HipKernelContainer::EngineDefinition>& HipKernelContainer::get
                                                             HipdnnHipKernelContext>> {
              auto engine = std::make_unique<HipKernelEngine>(HIP_KERNEL_ENGINE_ID);
              engine->addPlanBuilder(std::make_unique<BatchnormPlanBuilder>());
-             // add more plan builders here as they are created, for example:
-             // engine->addPlanBuilder(std::make_unique<HipKernelBatchnormPlanBuilder>());
+             engine->addPlanBuilder(std::make_unique<BatchnormFwdTrainingPlanBuilder>());
              return engine;
          }}
 
