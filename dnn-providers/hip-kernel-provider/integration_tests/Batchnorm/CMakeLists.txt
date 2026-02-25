@@ -6,4 +6,6 @@ target_sources(hip_kernel_plugin_integration_tests PRIVATE
     IntegrationGpuBatchnormForwardInferenceAndActivation.cpp
     IntegrationGpuBatchnormForwardInferenceWithVariance.cpp
     IntegrationGpuBatchnormForwardInferenceWithVarianceAndActivation.cpp
+    IntegrationGpuBatchnormForwardTraining.cpp
+    IntegrationGpuBatchnormFwdTrainingActiv.cpp
 )
