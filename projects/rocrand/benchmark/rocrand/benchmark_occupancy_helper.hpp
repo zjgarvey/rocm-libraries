@@ -18,13 +18,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
-#ifndef ROCRAND_BENCHMARK_OCCUPANCY_HELPER_HPP__
-#define ROCRAND_BENCHMARK_OCCUPANCY_HELPER_HPP__
+#pragma once
 
-#include "benchmark_utils.hpp"
-#include <cstdio>
 #include <hip/hip_runtime.h>
-#include <vector>
+
+#include <iostream>
 
 struct launch_params
 {
@@ -40,11 +38,11 @@ struct launch_params
 /// achieve the maximum active blocks. The launch bounds can be overwritten by
 /// setting `threads`, `blocks` and `provision`.
 template<typename T>
-inline launch_params get_benchmark_launch_parameters(T           kernel,
-                                                     const char* kernel_name    = "unnamed_kernel",
-                                                     int         user_threads   = 0,
-                                                     int         user_blocks    = 0,
-                                                     int         user_provision = 1)
+inline launch_params get_benchmark_launch_parameters(T                kernel,
+                                                     std::string_view kernel_name,
+                                                     int              user_threads,
+                                                     int              user_blocks,
+                                                     int              user_provision)
 {
     launch_params params{};
 
@@ -64,10 +62,7 @@ inline launch_params get_benchmark_launch_parameters(T           kernel,
         // Sanity check for user threads not exceeding device limit
         if(user_threads > params.max_threads_per_block)
         {
-            fprintf(stderr,
-                    "[Error] User threads (%d) exceed device limit (%d) for the current GPU\n",
-                    user_threads,
-                    params.max_threads_per_block);
+            std::cerr << "[Error] User threads (" << user_threads << ") exceed device limit (" << params.max_threads_per_block << ") for the current GPU\n";
             exit(EXIT_FAILURE);
         }
 
@@ -80,17 +75,14 @@ inline launch_params get_benchmark_launch_parameters(T           kernel,
         // Sanity check for zero occupancy with user provided threads
         if(params.occupancy == 0)
         {
-            fprintf(stderr,
-                    "[Error] Kernel %s cannot be launched with %d threads due to zero occupancy.\n",
-                    kernel_name,
-                    params.threads);
+            std::cerr << "[Error] Kernel " << kernel_name << " cannot be launched with " << params.threads << " threads due to zero occupancy.\n";
             exit(EXIT_FAILURE);
         }
     }
     else
     {
         // Heuristic that picks thread count that maximizes occupancy
-        const std::vector<int> thread_options = {32, 64, 128, 256, 512, 1024};
+        constexpr int thread_options[] = {32, 64, 128, 256, 512, 1024};
         for(int t : thread_options)
         {
 
@@ -109,11 +101,7 @@ inline launch_params get_benchmark_launch_parameters(T           kernel,
                 // Sanity check for threads not exceeding device limit
                 if(t > params.max_threads_per_block)
                 {
-                    fprintf(stderr,
-                            "[Error] Occupancy helper: computed threads (%d) exceed device limit "
-                            "(%d) for the current GPU\n",
-                            t,
-                            params.max_threads_per_block);
+                    std::cerr << "[Error] Occupancy helper: computed threads (" << t << ") exceed device limit (" << params.max_threads_per_block << ") for the current GPU\n";
                     exit(EXIT_FAILURE);
                 }
 
@@ -137,11 +125,9 @@ inline launch_params get_benchmark_launch_parameters(T           kernel,
     //Sanity check for zero occupancy and zero threads
     if(params.threads == 0 || params.occupancy == 0)
     {
-        fprintf(stderr, "[Error] Kernel %s: No valid thread configuration found.\n", kernel_name);
+        std::cerr << "[Error] Kernel " << kernel_name << ": No valid thread configuration found.\n";
         exit(EXIT_FAILURE);
     }
 
     return params;
 }
-
-#endif

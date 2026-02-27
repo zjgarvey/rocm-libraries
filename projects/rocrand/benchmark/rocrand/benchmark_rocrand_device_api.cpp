@@ -20,6 +20,8 @@
 
 #include "benchmark_rocrand_utils.hpp"
 
+#include "benchmark_occupancy_helper.hpp"
+
 #include <hip/hip_runtime.h>
 #include <rocrand/rocrand.h>
 #include <rocrand/rocrand_kernel.h>
@@ -40,6 +42,13 @@
 // in state-heavy generators like Sobol.
 #ifndef ROCRAND_DEFAULT_MAX_BLOCK_SIZE
     #define ROCRAND_DEFAULT_MAX_BLOCK_SIZE 256
+#endif
+
+// Specifically for Threefry.
+// Threefry has very low register usage, so 1024 threads
+// helps hide memory latency better.
+#ifndef ROCRAND_THREEFRY_MAX_BLOCK_SIZE
+    #define ROCRAND_THREEFRY_MAX_BLOCK_SIZE 1024
 #endif
 
 enum distribution
@@ -74,7 +83,9 @@ constexpr size_t next_power2(size_t x)
     return power;
 }
 
-template<typename EngineState>
+template<typename EngineState,
+         typename std::enable_if<
+             !std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
 __global__ __launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
 void init_kernel(EngineState*             states,
                  const unsigned long long seed,
@@ -86,8 +97,47 @@ void init_kernel(EngineState*             states,
     states[state_id] = state;
 }
 
-template<typename EngineState, typename T, typename Generator>
+template<typename EngineState,
+         typename std::enable_if<
+             std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
+__global__ __launch_bounds__(ROCRAND_THREEFRY_MAX_BLOCK_SIZE)
+void init_kernel(EngineState*             states,
+                 const unsigned long long seed,
+                 const unsigned long long offset)
+{
+    const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
+    EngineState        state;
+    rocrand_init(seed, state_id, offset, &state);
+    states[state_id] = state;
+}
+
+template<typename EngineState,
+         typename T,
+         typename Generator,
+         typename std::enable_if<
+             !std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
 __global__ __launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
+void generate_kernel(EngineState* states, T* data, const size_t size, Generator generator)
+{
+    const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
+    const unsigned int stride   = gridDim.x * blockDim.x;
+
+    EngineState  state = states[state_id];
+    unsigned int index = state_id;
+    while(index < size)
+    {
+        data[index] = generator(&state);
+        index += stride;
+    }
+    states[state_id] = state;
+}
+
+template<typename EngineState,
+         typename T,
+         typename Generator,
+         typename std::enable_if<
+             std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
+__global__ __launch_bounds__(ROCRAND_THREEFRY_MAX_BLOCK_SIZE)
 void generate_kernel(EngineState* states, T* data, const size_t size, Generator generator)
 {
     const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
@@ -811,21 +861,29 @@ struct rocrand_device_api_benchmark : public primbench::benchmark_interface
 {
     rocrand_device_api_benchmark(Generator             generator, // TODO: REMOVE!
                                  rocrand_rng_type      engine,
-                                 size_t                blocks,
-                                 size_t                threads,
+                                 size_t                input_blocks,
+                                 size_t                input_threads,
+                                 size_t                provision,
                                  size_t                dimensions,
                                  size_t                offset,
                                  std::optional<double> poisson_lambda = std::nullopt)
         : m_generator(generator) // TODO: REMOVE!
         , m_engine(engine)
-        , m_blocks(blocks)
-        , m_threads(threads)
         , m_dimensions(dimensions)
         , m_offset(offset)
         , m_poisson_lambda(poisson_lambda)
         // MTGP32 supports a maximum of 200 states.
         , m_mtgp32_states(std::min((size_t)200, m_blocks))
-    {}
+    {
+        // TODO: Profile using our template parameter `Generator` instead
+        auto k_ptr = generate_kernel<State, unsigned int, generator_uint<State>>;
+
+        launch_params p = get_benchmark_launch_parameters(k_ptr, engine_name(m_engine), input_threads, input_blocks, provision);
+
+        m_blocks = p.blocks;
+        m_threads = p.threads;
+        m_occupancy = p.occupancy;
+    }
 
     primbench::json meta() const override
     {
@@ -833,7 +891,12 @@ struct rocrand_device_api_benchmark : public primbench::benchmark_interface
                         .add("algo", "rocrand_device_api")
                         .add("engine", engine_name(m_engine))
                         .add("type", primbench::name<T>())
-                        .add("distribution", distribution_name(Distribution));
+                        .add("distribution", distribution_name(Distribution))
+                        .add("cfg",
+                            primbench::json{}
+                                .add("blocks", m_blocks)
+                                .add("threads", m_threads)
+                                .add("occupancy", m_occupancy));
 
         if constexpr(Distribution == DISTRIBUTION_POISSON
                      || Distribution == DISTRIBUTION_DISCRETE_POISSON)
@@ -861,15 +924,10 @@ struct rocrand_device_api_benchmark : public primbench::benchmark_interface
         primbench::log("Creating runner");
         runner<State> r(m_dimensions, m_blocks, m_threads, seed, offset);
 
-        primbench::log("Generating data");
-        const auto launch
-            = [&] { r.generate(m_blocks, m_threads, stream, data, items, m_generator); };
-
         state.set_items(items);
         state.add_writes<T>(items);
 
-        // TODO: Let this call ROCRAND_CHECK()
-        state.run([&] { launch(); });
+        state.run([&] { r.generate(m_blocks, m_threads, stream, data, items, m_generator); });
 
         m_generator.destroy();
 
@@ -881,6 +939,7 @@ private:
     rocrand_rng_type      m_engine;
     size_t                m_blocks;
     size_t                m_threads;
+    size_t                m_occupancy;
     size_t                m_dimensions;
     size_t                m_offset;
     std::optional<double> m_poisson_lambda; // TODO: USE!
@@ -891,8 +950,9 @@ private:
     executor.queue<rocrand_device_api_benchmark<generator, State, T, Distribution>>( \
         generator(__VA_ARGS__),                                                      \
         engine,                                                                      \
-        blocks,                                                                      \
-        threads,                                                                     \
+        input_blocks,                                                                      \
+        input_threads,                                                                     \
+        provision,                                                                   \
         dimensions,                                                                  \
         offset,                                                                      \
         ##__VA_ARGS__)
@@ -954,8 +1014,9 @@ int main(int argc, char* argv[])
     settings.min_gpu_ms_per_batch = 100;
     primbench::executor executor(argc, argv, settings);
 
-    auto blocks     = executor.get<size_t>("blocks", 256, "Number of blocks");
-    auto threads    = executor.get<size_t>("threads", 256, "Threads per block");
+    auto input_blocks     = executor.get<size_t>("blocks", 0, "Number of blocks. If 0, computed automatically based on occupancy and provision");
+    auto input_threads    = executor.get<size_t>("threads", 0, "Threads per block. If 0, computed automatically to maximize occupancy");
+    auto provision  = executor.get<size_t>("provision", 1, "Number of waves per Compute Unit (multiplier for automatic block computation)");
     auto dimensions = executor.get<size_t>("dimensions", 1, "Number of quasi-random dimensions");
     auto offset     = executor.get<size_t>("offset", 0, "Offset of generated pseudo-random values");
     auto poisson_lambdas
