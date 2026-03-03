@@ -51,7 +51,7 @@ def run_benchmarks(
     max_warming_secs,
     max_cooling_secs,
     output_hip_device_properties_context,
-    output_amdsmi_context,
+    output_monitor_context,
     output_batches,
     spaces_per_indent,
     stream_blocking_timeout_secs,
@@ -150,8 +150,8 @@ def run_benchmarks(
             args += ["--max-cooling-secs", max_cooling_secs]
         if output_hip_device_properties_context:
             args += ["--output-hip-device-properties-context"]
-        if output_amdsmi_context:
-            args += ["--output-amdsmi-context"]
+        if output_monitor_context:
+            args += ["--output-monitor-context"]
         if output_batches:
             args += ["--output-batches"]
         if spaces_per_indent:
@@ -302,8 +302,8 @@ def main():
         required=False,
     )
     parser.add_argument(
-        "--output-amdsmi-context",
-        help="Output an `amdsmi` object in the context, containing GPU details",
+        "--output-monitor-context",
+        help="Output a `monitor` object in the context, containing GPU details",
         default=False,
         action="store_true",
         required=False,
@@ -352,7 +352,7 @@ def main():
         args.max_warming_secs,
         args.max_cooling_secs,
         args.output_hip_device_properties_context,
-        args.output_amdsmi_context,
+        args.output_monitor_context,
         args.output_batches,
         args.spaces_per_indent,
         args.stream_blocking_timeout_secs,
