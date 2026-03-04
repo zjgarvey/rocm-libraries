@@ -145,7 +145,7 @@ template<typename... Args>
 void log(Args&&... args);
 
 /**
- * \brief Settings that benchmarks and users can change by passing arguments via their CLI.
+ * \brief Settings that benchmarks and users can pass.
  */
 struct settings
 {
@@ -283,9 +283,9 @@ inline std::ostream& blue(std::ostream& os)
     return os;
 }
 
-/// Backend-agnostic wrappers for HIP/CUDA.
+/// Backend-agnostic wrappers for HIP and CUDA.
 /// The functions in this namespace are sorted alphabetically.
-namespace gpu_shims
+namespace gpu_backend
 {
 
 #ifdef __HIP__
@@ -425,7 +425,10 @@ inline error_t stream_synchronize(stream_t stream)
 }
 
 }
-using namespace gpu_shims;
+
+// Bring GPU backend wrappers into this namespace so we can call
+// functions like gpu_malloc() without the gpu_backend:: prefix.
+using namespace gpu_backend;
 
 /**
  * \brief Interface for querying HIP and CUDA GPU properties.
@@ -468,14 +471,9 @@ protected:
 };
 
 #ifdef __HIP__
+
 /**
- * \brief Wrapper for AMD SMI (System Management Interface) GPU monitoring.
- *
- * Initializes AMD GPU metrics, clocks, and memory usage on construction,
- * and shuts down AMD SMI on destruction. Provides methods to:
- * - Retrieve current GPU statistics (`get_stats`)
- * - Serialize GPU statistics and device context to JSON (`serialize_stats`, `serialize_context`)
- * - Read GPU temperature (`get_temp`)
+ * \brief Wrapper for HIP and AMD SMI (System Management Interface) GPU monitoring.
  */
 class hip_monitor : public monitor
 {
@@ -1161,15 +1159,11 @@ private:
     context                 m_context; /**< Cached GPU context and stats. */
 
 }; // class hip_monitor
+
 #else // __HIP__
+
 /**
- * \brief Wrapper for NVML (NVIDIA Management Library) GPU monitoring.
- *
- * Initializes NVML metrics, clocks, and memory usage on construction,
- * and shuts down NVML on destruction. Provides methods to:
- * - Retrieve current GPU statistics (`get_stats`)
- * - Serialize GPU statistics and device context to JSON (`serialize_stats`, `serialize_context`)
- * - Read GPU temperature (`get_temp`)
+ * \brief Wrapper for CUDA and NVML (NVIDIA Management Library) GPU monitoring.
  */
 class cuda_monitor : public monitor
 {
@@ -1274,6 +1268,7 @@ private:
     int          m_cuda_device; /**< CUDA device. */
     nvmlDevice_t m_nvml_device; /**< NVML device. */
 }; // class cuda_monitor
+
 #endif // __HIP__
 
 /**
