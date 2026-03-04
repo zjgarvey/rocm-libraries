@@ -713,7 +713,7 @@ public:
         ss << "{";
 
         // Backend name
-        ss << "\"backend\":\"hip\"";
+        ss << "\"name\":\"hip\"";
 
         // HIP version
         ss << ",\"hip_version\":\"" << HIP_VERSION_MAJOR << "." << HIP_VERSION_MINOR
@@ -738,7 +738,7 @@ public:
         // AMD SMI version
         ss << ",\"amdsmi_version\":" << serialize_optional(m_context.amdsmi_version);
 
-        // Clang version
+        // Clang compiler version
         ss << ",\"clang_version\":\"" << __clang_version__ << "\"";
 
         ss << "}";
@@ -1190,27 +1190,74 @@ public:
     uint16_t get_temp() const override
     {
         unsigned int t;
-        PRIMBENCH_NVML_CHECK(nvmlDeviceGetTemperature(m_device, NVML_TEMPERATURE_GPU, &t));
+        PRIMBENCH_NVML_CHECK(nvmlDeviceGetTemperature(m_nvml_device, NVML_TEMPERATURE_GPU, &t));
         return t;
     }
 
     std::string serialize_gpu_info() const override
     {
-        // TODO: Implement
-        return "{}";
+        std::ostringstream ss;
+        ss << "{";
+
+        cudaDeviceProp dev_prop;
+        PRIMBENCH_CHECK(cudaGetDeviceProperties(&dev_prop, m_cuda_device));
+        ss << "\"name\":\"" << dev_prop.name << "\"";
+
+        ss << ",\"arch\":\""
+        << dev_prop.major << "."
+        << dev_prop.minor << "\"";
+
+        char pci_bus_id_arr[32];
+        PRIMBENCH_CHECK(
+            cudaDeviceGetPCIBusId(pci_bus_id_arr, sizeof(pci_bus_id_arr), m_cuda_device));
+        ss << ",\"pci_bus_id\":\"" << pci_bus_id_arr << "\"";
+
+        ss << "}";
+        return ss.str();
     }
 
     std::string serialize_backend_info() const override
     {
-        // TODO: Implement
-        return "{}";
+        std::ostringstream ss;
+        ss << "{";
+
+        // Backend name
+        ss << "\"name\":\"cuda\"";
+
+        // CUDA runtime version
+        int major = CUDART_VERSION / 1000;
+        int minor = (CUDART_VERSION % 1000) / 10;
+        ss << ",\"runtime_version\":\"" << major << "." << minor << "\"";
+
+        // CUDA driver version (integer, e.g., 9020 -> 9.2)
+        int driver_ver;
+        PRIMBENCH_CHECK(cudaDriverGetVersion(&driver_ver));
+        major = driver_ver / 1000;
+        minor = (driver_ver % 1000) / 10;
+        ss << ",\"driver_version\":\"" << major << "." << minor << "\"";
+
+        // NVML version
+        char nvml_ver[NVML_SYSTEM_NVML_VERSION_BUFFER_SIZE];
+        PRIMBENCH_NVML_CHECK(nvmlSystemGetNVMLVersion(nvml_ver, sizeof(nvml_ver)));
+        ss << ",\"nvml_version\":\"" << nvml_ver << "\"";
+
+        // NVCC compiler version
+        ss << ",\"nvcc_version\":\""
+            << __CUDACC_VER_MAJOR__ << "."
+            << __CUDACC_VER_MINOR__ << "."
+            << __CUDACC_VER_BUILD__ << "\"";
+
+        ss << "}";
+        return ss.str();
     }
 private:
     cuda_monitor()
     {
         PRIMBENCH_NVML_CHECK(nvmlInit());
 
-        PRIMBENCH_NVML_CHECK(nvmlDeviceGetHandleByIndex(0, &m_device));
+        PRIMBENCH_CHECK(cudaGetDevice(&m_cuda_device));
+
+        PRIMBENCH_NVML_CHECK(nvmlDeviceGetHandleByIndex(0, &m_nvml_device));
 
         // TODO: Remove?
         // These can't be turned into a member initializer list,
@@ -1224,7 +1271,8 @@ private:
         PRIMBENCH_NVML_CHECK(nvmlShutdown());
     }
 
-    nvmlDevice_t m_device; /**< NVML device. */
+    int          m_cuda_device; /**< CUDA device. */
+    nvmlDevice_t m_nvml_device; /**< NVML device. */
 }; // class cuda_monitor
 #endif // __HIP__
 
