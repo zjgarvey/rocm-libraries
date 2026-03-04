@@ -165,7 +165,6 @@ struct settings
     uint16_t    max_gpu_temp            = 60; /**< Maximum GPU temperature */
     double      max_warming_secs        = 60.0; /**< Max GPU warmup time */
     double      max_cooling_secs        = 60.0; /**< Max GPU cooldown time */
-    bool     output_monitor_context = false; /**< Flag to output monitor context */
     bool     output_batches        = false; /**< Flag to output batch details */
     uint32_t spaces_per_indent     = 4; /**< JSON indentation spaces */
     double   stream_blocking_timeout_secs
@@ -441,20 +440,6 @@ public:
     monitor(monitor&&)                 = delete;
     monitor& operator=(monitor&&)      = delete;
 
-    // TODO: Remove in favor of a flexible primbench::json, which requires the JSON to support arrays
-    /**
-     * \brief Represents GPU statistics including metrics, clocks, and VRAM usage.
-     */
-    // struct stats
-    // {
-    //     amdsmi_gpu_metrics_t metrics;
-
-    //     // Clocks (current frequencies in MHz)
-    //     std::unordered_map<std::string, std::optional<uint32_t>> clocks;
-
-    //     std::optional<uint64_t> vram_used_bytes;
-    // };
-
     /// Get GPU temperature in °C.
     virtual uint16_t get_temp() const = 0;
 
@@ -464,9 +449,12 @@ public:
     /// Get backend info.
     virtual std::string serialize_backend_info() const = 0;
 
+    /// Get the used temperature type name.
+    virtual std::string get_used_temperature_type_name() const = 0;
+
 protected:
     monitor() = default;
-};
+}; // class monitor
 
 #ifdef __HIP__
 
@@ -482,6 +470,7 @@ public:
     hip_monitor(hip_monitor&&)                 = delete;
     hip_monitor& operator=(hip_monitor&&)      = delete;
 
+    // TODO: Make this an override of the class monitor
     // Singleton accessor
     static hip_monitor& instance()
     {
@@ -493,194 +482,8 @@ public:
     {
         int64_t t;
         PRIMBENCH_AMDSMI_CHECK(
-            amdsmi_get_temp_metric(m_target, get_temp_type(), AMDSMI_TEMP_CURRENT, &t));
+            amdsmi_get_temp_metric(m_amdsmi_device, get_temperature_type(), AMDSMI_TEMP_CURRENT, &t));
         return t;
-    }
-
-    // TODO: Put back
-    /**
-     * \brief Converts a stats object to a JSON string.
-     * \param stats The stats object to serialize.
-     * \return JSON string representing the stats.
-     */
-    // std::string serialize_stats(const stats& stats) const
-    // {
-    //     std::ostringstream ss;
-    //     ss << "{";
-
-    //     ss << "\"vram_used_bytes\":" << serialize_optional(stats.vram_used_bytes);
-
-    //     if(has_clock(stats.clocks))
-    //     {
-    //         ss << ",\"clocks_mhz\":{";
-    //         bool first = true;
-    //         for(const auto& kv : stats.clocks)
-    //         {
-    //             if(!first)
-    //                 ss << ",";
-    //             ss << "\"" << kv.first << "\":" << serialize_optional(kv.second);
-    //             first = false;
-    //         }
-    //         ss << "}";
-    //     }
-
-    //     ss << ",\"metrics\":" << serialize_metrics(stats.metrics);
-
-    //     ss << "}";
-    //     return ss.str();
-    // }
-
-    /**
-     * \brief Converts the GPU context to a JSON string.
-     * \return JSON string representing the context and current GPU state.
-     */
-    std::string serialize_context() const
-    {
-        const auto& ctx = m_context;
-
-        std::ostringstream ss;
-        ss << "{";
-
-        ss << "\"identity\":{";
-
-        ss << "\"product_name\":" << serialize_optional(ctx.product_name);
-
-        ss << ",\"metrics_version\":{";
-        ss << "\"format\":" << std::to_string(ctx.amdsmi_metrics_version.format_revision);
-        ss << ",\"content\":" << std::to_string(ctx.amdsmi_metrics_version.content_revision);
-        ss << "}";
-
-        ss << "}"; // End of "identity" object.
-
-        ss << ",\"power_cap\":{";
-        ss << "\"current_microwatts\":" << serialize_optional(ctx.power_cap);
-        ss << ",\"default_microwatts\":" << serialize_optional(ctx.power_cap_default);
-        ss << ",\"dpm_mhz\":" << serialize_optional(ctx.power_cap_dpm);
-        ss << "}";
-
-        ss << ",\"vram\":{";
-        ss << "\"vendor\":" << serialize_optional(ctx.vram_vendor);
-        ss << ",\"total_bytes\":" << serialize_optional(ctx.vram_total_bytes);
-        ss << "}";
-
-        if(has_clock(ctx.clocks))
-        {
-            ss << ",\"clocks\":{";
-            bool first = true;
-            for(const auto& kv : ctx.clocks)
-            {
-                if(!first)
-                    ss << ",";
-                ss << "\"" << kv.first << "\":";
-                if(kv.second)
-                    ss << "{" << "\"min_mhz\":" << kv.second->first
-                       << ",\"max_mhz\":" << kv.second->second << "}";
-                else
-                    ss << "null";
-                first = false;
-            }
-            ss << "}";
-        }
-
-        // ss << ",\"stats\":" << serialize_stats(ctx.stats); // TODO: Put back
-
-        ss << "}";
-        return ss.str();
-    }
-
-    // TODO: Put back
-    /**
-     * \brief Retrieve current GPU statistics.
-     * \return stats object containing current metrics, clocks, and memory usage.
-     */
-    // stats get_stats() const
-    // {
-    //     stats stats{};
-
-    //     // Copy all GPU metrics
-    //     amdsmi_gpu_metrics_t metrics{};
-    //     if(amdsmi_get_gpu_metrics_info(m_target, &metrics) == AMDSMI_STATUS_SUCCESS)
-    //         stats.metrics = metrics;
-
-    //     // Clocks
-    //     for(auto clk : clk_types)
-    //     {
-    //         amdsmi_clk_info_t clk_info{};
-    //         if(amdsmi_get_clock_info(m_target, clk, &clk_info) == AMDSMI_STATUS_SUCCESS)
-    //             stats.clocks[clk_type_to_string(clk)] = clk_info.clk;
-    //     }
-
-    //     // Memory usage
-    //     uint64_t vram_used;
-    //     if(amdsmi_get_gpu_memory_usage(m_target, AMDSMI_MEM_TYPE_VRAM, &vram_used)
-    //        == AMDSMI_STATUS_SUCCESS)
-    //         stats.vram_used_bytes = vram_used;
-
-    //     return stats;
-    // }
-
-    /**
-     * \brief Converts a temperature type enum to a string.
-     * \param type Temperature type enum value.
-     * \return String representation of the temperature type.
-     * \note Exits with failure if the temperature type is not recognized.
-     */
-    static const char* get_temp_type_name(amdsmi_temperature_type_t type)
-    {
-        switch(type)
-        {
-            case AMDSMI_TEMPERATURE_TYPE_EDGE: return "edge";
-            case AMDSMI_TEMPERATURE_TYPE_HOTSPOT: return "hotspot";
-            default:
-                std::cerr << "\nError: Failed to match temperature type " << type
-                          << " to a string\n";
-                exit(EXIT_FAILURE);
-        }
-    }
-
-    /**
-     * \brief Determines the first available GPU temperature sensor type.
-     *
-     * Attempts to read temperature from multiple sensor types in priority order.
-     * Returns the first type that successfully provides a temperature reading.
-     *
-     * \return The first successfully queried temperature sensor type.
-     * \note Exits with failure if no temperature sensors are accessible.
-     *       The result is cached as a static variable.
-     */
-    amdsmi_temperature_type_t get_temp_type() const
-    {
-        static const amdsmi_temperature_type_t temp_type = [&]
-        {
-            const amdsmi_temperature_type_t types[] = {
-                AMDSMI_TEMPERATURE_TYPE_EDGE,
-                AMDSMI_TEMPERATURE_TYPE_HOTSPOT,
-            };
-
-            int64_t t;
-            for(auto type : types)
-            {
-                if(amdsmi_get_temp_metric(m_target, type, AMDSMI_TEMP_CURRENT, &t)
-                   == AMDSMI_STATUS_SUCCESS)
-                {
-                    return type;
-                }
-            }
-
-            std::cerr << "\nError: Failed to get any of these GPU temperatures: ";
-            bool first = true;
-            for(auto type : types)
-            {
-                if(!first)
-                    std::cerr << ", ";
-                first = false;
-                std::cerr << get_temp_type_name(type);
-            }
-            std::cerr << "\n";
-            exit(EXIT_FAILURE);
-        }();
-
-        return temp_type;
     }
 
     std::string serialize_gpu_info() const override
@@ -689,14 +492,14 @@ public:
         ss << "{";
 
         hipDeviceProp_t dev_prop;
-        PRIMBENCH_CHECK(hipGetDeviceProperties(&dev_prop, m_device));
+        PRIMBENCH_CHECK(hipGetDeviceProperties(&dev_prop, m_hip_device));
         ss << "\"name\":\"" << dev_prop.name << "\"";
 
         ss << ",\"arch\":\"" << dev_prop.gcnArchName << "\"";
 
         char pci_bus_id_arr[32];
         PRIMBENCH_CHECK(
-            hipDeviceGetPCIBusId(pci_bus_id_arr, sizeof(pci_bus_id_arr), m_device));
+            hipDeviceGetPCIBusId(pci_bus_id_arr, sizeof(pci_bus_id_arr), m_hip_device));
         ss << ",\"pci_bus_id\":\"" << pci_bus_id_arr << "\"";
 
         ss << "}";
@@ -732,7 +535,9 @@ public:
         ss << ",\"driver_version\":\"" << major << "." << minor << "." << patch << "\"";
 
         // AMD SMI version
-        ss << ",\"amdsmi_version\":" << serialize_optional(m_context.amdsmi_version);
+        amdsmi_version_t amdsmi_version;
+        PRIMBENCH_AMDSMI_CHECK(amdsmi_get_lib_version(&amdsmi_version));
+        ss << ",\"amdsmi_version\":\"" << amdsmi_version.build << "\"";
 
         // Clang compiler version
         ss << ",\"clang_version\":\"" << __clang_version__ << "\"";
@@ -741,17 +546,21 @@ public:
         return ss.str();
     }
 
+    std::string get_used_temperature_type_name() const override
+    {
+        return get_temperature_type_name(get_temperature_type());
+    }
+
 private:
     hip_monitor()
     {
+        PRIMBENCH_CHECK(hipGetDevice(&m_hip_device));
+
         PRIMBENCH_AMDSMI_CHECK(amdsmi_init(AMDSMI_INIT_AMD_GPUS));
 
-        PRIMBENCH_CHECK(hipGetDevice(&m_device));
-
-        // These can't be turned into a member initializer list,
-        // because the above amdsmi_init() call must happen first.
-        m_target  = get_target();
-        m_context = get_context(m_target);
+        // This can't be run in a member initializer list,
+        // since the above amdsmi_init() call must be run first.
+        m_amdsmi_device = get_amdsmi_device();
     }
 
     ~hip_monitor()
@@ -760,58 +569,77 @@ private:
     }
 
     /**
-     * \brief Holds detailed information about the GPU and AMD SMI context.
+     * \brief Determines the first available GPU temperature sensor type.
+     *
+     * Attempts to read temperature from multiple sensor types in priority order.
+     * Returns the first type that successfully provides a temperature reading.
+     *
+     * \return The first successfully queried temperature sensor type.
+     * \note Exits with failure if no temperature sensors are accessible.
+     *       The result is cached as a static variable.
      */
-    struct context
+    amdsmi_temperature_type_t get_temperature_type() const
     {
-        std::optional<std::string> product_name;
-
-        std::string amdsmi_version;
-
-        struct
+        static const amdsmi_temperature_type_t temperature_type = [&]
         {
-            uint8_t format_revision;
-            uint8_t content_revision;
-        } amdsmi_metrics_version;
+            const amdsmi_temperature_type_t types[] = {
+                AMDSMI_TEMPERATURE_TYPE_EDGE,
+                AMDSMI_TEMPERATURE_TYPE_HOTSPOT,
+            };
 
-        // Clocks (min/max in MHz)
-        std::unordered_map<std::string, std::optional<std::pair<uint32_t, uint32_t>>> clocks;
+            int64_t t;
+            for(auto type : types)
+            {
+                if(amdsmi_get_temp_metric(m_amdsmi_device, type, AMDSMI_TEMP_CURRENT, &t)
+                   == AMDSMI_STATUS_SUCCESS)
+                {
+                    return type;
+                }
+            }
 
-        std::optional<uint64_t> power_cap;
-        std::optional<uint64_t> power_cap_default;
-        std::optional<uint64_t> power_cap_dpm;
+            std::cerr << "\nError: Failed to get any of these GPU temperatures: ";
+            bool first = true;
+            for(auto type : types)
+            {
+                if(!first)
+                    std::cerr << ", ";
+                first = false;
+                std::cerr << get_temperature_type_name(type);
+            }
+            std::cerr << "\n";
+            exit(EXIT_FAILURE);
+        }();
 
-        std::optional<std::string> vram_vendor;
-        std::optional<uint64_t>    vram_total_bytes;
-
-        // stats stats; // TODO: Put back
-    };
+        return temperature_type;
+    }
 
     /**
-     * \brief Clock types queried for the GPU.
-     * \note Used internally to query all supported GPU clock domains (sys, mem, soc, etc.).
+     * \brief Converts a temperature type enum to a string.
+     * \param type Temperature type enum value.
+     * \return String representation of the temperature type.
+     * \note Exits with failure if the temperature type is not recognized.
      */
-    const std::vector<amdsmi_clk_type_t> clk_types = {
-        AMDSMI_CLK_TYPE_SYS,
-        AMDSMI_CLK_TYPE_DF,
-        AMDSMI_CLK_TYPE_DCEF,
-        AMDSMI_CLK_TYPE_SOC,
-        AMDSMI_CLK_TYPE_MEM,
-        AMDSMI_CLK_TYPE_PCIE,
-        AMDSMI_CLK_TYPE_VCLK0,
-        AMDSMI_CLK_TYPE_VCLK1,
-        AMDSMI_CLK_TYPE_DCLK0,
-        AMDSMI_CLK_TYPE_DCLK1,
-    };
+    static const char* get_temperature_type_name(amdsmi_temperature_type_t type)
+    {
+        switch(type)
+        {
+            case AMDSMI_TEMPERATURE_TYPE_EDGE: return "edge";
+            case AMDSMI_TEMPERATURE_TYPE_HOTSPOT: return "hotspot";
+            default:
+                std::cerr << "\nError: Failed to match temperature type " << type
+                          << " to a string\n";
+                exit(EXIT_FAILURE);
+        }
+    }
 
     /**
      * \brief Finds the AMD SMI processor handle matching the current HIP device.
-     * \return AMD SMI processor handle of the target GPU.
+     * \return AMD SMI processor handle of the GPU.
      */
-    amdsmi_processor_handle get_target() const
+    amdsmi_processor_handle get_amdsmi_device() const
     {
         hipDeviceProp_t hip_props;
-        PRIMBENCH_CHECK(hipGetDeviceProperties(&hip_props, m_device));
+        PRIMBENCH_CHECK(hipGetDeviceProperties(&hip_props, m_hip_device));
 
         // Build the AMD SMI BDF struct from HIP device properties
         amdsmi_bdf_t addr{
@@ -821,340 +649,14 @@ private:
             .domain_number   = static_cast<uint16_t>(hip_props.pciDomainID),
         };
 
-        amdsmi_processor_handle target;
-        PRIMBENCH_AMDSMI_CHECK(amdsmi_get_processor_handle_from_bdf(addr, &target));
+        amdsmi_processor_handle amdsmi_device;
+        PRIMBENCH_AMDSMI_CHECK(amdsmi_get_processor_handle_from_bdf(addr, &amdsmi_device));
 
-        return target;
+        return amdsmi_device;
     }
 
-    /**
-     * \brief Builds a context object with GPU details and metrics.
-     * \param target AMD SMI processor handle of the target GPU.
-     * \return Context object with detailed GPU information.
-     */
-    context get_context(amdsmi_processor_handle target) const
-    {
-        context ctx{};
-
-        amdsmi_board_info_t board_info;
-        if(amdsmi_get_gpu_board_info(target, &board_info) == AMDSMI_STATUS_SUCCESS)
-            ctx.product_name = board_info.product_name;
-
-        amdsmi_version_t amdsmi_version;
-        if(amdsmi_get_lib_version(&amdsmi_version) == AMDSMI_STATUS_SUCCESS)
-            ctx.amdsmi_version = amdsmi_version.build;
-
-        amdsmi_gpu_metrics_t metrics{};
-        if(amdsmi_get_gpu_metrics_info(target, &metrics) == AMDSMI_STATUS_SUCCESS)
-        {
-            ctx.amdsmi_metrics_version.format_revision  = metrics.common_header.format_revision;
-            ctx.amdsmi_metrics_version.content_revision = metrics.common_header.content_revision;
-        }
-
-        for(auto clk : clk_types)
-        {
-            amdsmi_clk_info_t clk_info{};
-            if(amdsmi_get_clock_info(target, clk, &clk_info) == AMDSMI_STATUS_SUCCESS)
-                ctx.clocks[clk_type_to_string(clk)]
-                    = std::make_pair(clk_info.min_clk, clk_info.max_clk);
-        }
-
-        amdsmi_power_cap_info_t pcap;
-        if(amdsmi_get_power_cap_info(target, 0, &pcap) == AMDSMI_STATUS_SUCCESS)
-        {
-            ctx.power_cap         = pcap.power_cap;
-            ctx.power_cap_default = pcap.default_power_cap;
-            ctx.power_cap_dpm     = pcap.dpm_cap;
-        }
-
-        char vram_vendor_buf[128];
-        if(amdsmi_get_gpu_vram_vendor(target, vram_vendor_buf, sizeof(vram_vendor_buf))
-           == AMDSMI_STATUS_SUCCESS)
-            ctx.vram_vendor = vram_vendor_buf;
-
-        uint64_t vram_total;
-        if(amdsmi_get_gpu_memory_total(target, AMDSMI_MEM_TYPE_VRAM, &vram_total)
-           == AMDSMI_STATUS_SUCCESS)
-            ctx.vram_total_bytes = vram_total;
-
-        // ctx.stats = get_stats(); // TODO: Put back
-
-        return ctx;
-    }
-
-    /**
-     * \brief Converts a clock type enum to a string.
-     * \param clk Clock type.
-     * \return Corresponding string representation of the clock type.
-     */
-    std::string clk_type_to_string(amdsmi_clk_type_t clk) const
-    {
-        switch(clk)
-        {
-            case AMDSMI_CLK_TYPE_SYS: return "sys";
-            case AMDSMI_CLK_TYPE_DF: return "df";
-            case AMDSMI_CLK_TYPE_DCEF: return "dcef";
-            case AMDSMI_CLK_TYPE_SOC: return "soc";
-            case AMDSMI_CLK_TYPE_MEM: return "mem";
-            case AMDSMI_CLK_TYPE_PCIE: return "pcie";
-            case AMDSMI_CLK_TYPE_VCLK0: return "vclk0";
-            case AMDSMI_CLK_TYPE_VCLK1: return "vclk1";
-            case AMDSMI_CLK_TYPE_DCLK0: return "dclk0";
-            case AMDSMI_CLK_TYPE_DCLK1: return "dclk1";
-        }
-        std::cerr << "Error: Failed to match clock type " << clk << " to a string\n";
-        exit(EXIT_FAILURE);
-    }
-
-    /**
-     * \brief Serializes an optional string to JSON format.
-     * \param opt Optional string to serialize.
-     * \return JSON string or "null" if empty.
-     */
-    std::string serialize_optional(const std::optional<std::string>& opt) const
-    {
-        return opt ? ("\"" + *opt + "\"") : "null";
-    }
-
-    /**
-     * \brief Serializes an optional numeric value to JSON format.
-     * \tparam T Numeric type.
-     * \param opt Optional value to serialize.
-     * \return JSON numeric string or "null" if empty.
-     */
-    template<typename T>
-    std::string serialize_optional(const std::optional<T>& opt) const
-    {
-        return opt ? std::to_string(*opt) : "null";
-    }
-
-    /**
-     * \brief Checks if any clock frequency is available in the provided clock map.
-     * \tparam T The value type of the optional (either uint32_t or std::pair<uint32_t, uint32_t>).
-     * \param clocks Map of clock names to optional frequency values.
-     * \return true if at least one clock has a value, false if all are std::nullopt.
-     */
-    template<typename T>
-    static bool has_clock(const std::unordered_map<std::string, std::optional<T>>& clocks)
-    {
-        return std::any_of(clocks.begin(),
-                           clocks.end(),
-                           [](const auto& kv) { return kv.second.has_value(); });
-    }
-
-    /**
-     * \brief Serializes the raw GPU metrics to a JSON string.
-     * \param metrics GPU metrics to serialize.
-     * \return JSON string representing all available metrics.
-     * \note Serialization includes fields conditionally depending on the metrics content revision.
-     */
-    std::string serialize_metrics(const amdsmi_gpu_metrics_t& metrics) const
-    {
-        std::ostringstream ss;
-        ss << "{";
-
-        bool first     = true;
-        auto add_comma = [&]()
-        {
-            if(!first)
-                ss << ",";
-            first = false;
-        };
-
-        auto add_field = [&](const char* name, const auto& value)
-        {
-            add_comma();
-            ss << "\"" << name << "\":" << value;
-        };
-
-        auto add_array = [&](const char* name, auto&& arr)
-        {
-            add_comma();
-            ss << "\"" << name << "\":[";
-            for(size_t i = 0; i < (sizeof(arr) / sizeof(*arr)); ++i)
-            {
-                if(i > 0)
-                    ss << ",";
-                ss << arr[i];
-            }
-            ss << "]";
-        };
-
-        struct revision_block
-        {
-            int                   min_content_revision;
-            std::function<void()> serialize;
-        };
-
-        std::vector<revision_block> blocks = {
-            {0,
-             [&]
-             {
-             add_field("average_socket_power_watts", metrics.average_socket_power);
-             add_field("energy_accumulator", metrics.energy_accumulator);
-             add_field("system_clock_counter_ns", metrics.system_clock_counter);
-             add_field("throttle_status", metrics.throttle_status);
-             add_field("current_fan_speed_rpm", metrics.current_fan_speed);
-
-             ss << ",\"average_activity_percent\":{";
-             first = true;
-             add_field("gfx", metrics.average_gfx_activity);
-             add_field("umc", metrics.average_umc_activity);
-             add_field("mm", metrics.average_mm_activity);
-             ss << "}";
-
-             ss << ",\"temp_celsius\":{";
-             first = true;
-             add_field("edge", metrics.temperature_edge);
-             add_field("hotspot", metrics.temperature_hotspot);
-             add_field("mem", metrics.temperature_mem);
-             add_field("vrgfx", metrics.temperature_vrgfx);
-             add_field("vrsoc", metrics.temperature_vrsoc);
-             add_field("vrmem", metrics.temperature_vrmem);
-             ss << "}";
-
-             ss << ",\"average_frequency_mhz\":{";
-             first = true;
-             add_field("gfxclk", metrics.average_gfxclk_frequency);
-             add_field("socclk", metrics.average_socclk_frequency);
-             add_field("uclk", metrics.average_uclk_frequency);
-             add_field("vclk0", metrics.average_vclk0_frequency);
-             add_field("dclk0", metrics.average_dclk0_frequency);
-             add_field("vclk1", metrics.average_vclk1_frequency);
-             add_field("dclk1", metrics.average_dclk1_frequency);
-             ss << "}";
-
-             ss << ",\"current_frequency_mhz\":{";
-             first = true;
-             add_field("gfxclk", metrics.current_gfxclk);
-             add_field("socclk", metrics.current_socclk);
-             add_field("uclk", metrics.current_uclk);
-             add_field("vclk0", metrics.current_vclk0);
-             add_field("dclk0", metrics.current_dclk0);
-             add_field("vclk1", metrics.current_vclk1);
-             add_field("dclk1", metrics.current_dclk1);
-             ss << "}";
-
-             ss << ",\"pcie_link\":{";
-             first = true;
-             add_field("pcie_link_width", metrics.pcie_link_width);
-             add_field("pcie_link_speed", metrics.pcie_link_speed);
-             ss << "}";
-             }                                                                      },
-            {1,
-             [&]
-             {
-             add_field("gfx_activity_acc", metrics.gfx_activity_acc);
-             add_field("mem_activity_acc", metrics.mem_activity_acc);
-             add_array("hbm_temp_celsius", metrics.temperature_hbm);
-             }                                                                      },
-            {2, [&] { add_field("firmware_timestamp", metrics.firmware_timestamp); }},
-            {3,
-             [&]
-             {
-             add_field("indep_throttle_status", metrics.indep_throttle_status);
-
-             ss << ",\"voltage_mv\":{";
-             first = true;
-             add_field("soc", metrics.voltage_soc);
-             add_field("gfx", metrics.voltage_gfx);
-             add_field("mem", metrics.voltage_mem);
-             ss << "}";
-             }                                                                      },
-            {4,
-             [&]
-             {
-             add_field("current_socket_power", metrics.current_socket_power);
-             add_field("gfxclk_lock_status", metrics.gfxclk_lock_status);
-
-             ss << ",\"xgmi_link\":{";
-             first = true;
-             add_field("width", metrics.xgmi_link_width);
-             add_field("speed", metrics.xgmi_link_speed);
-             ss << "}";
-
-             ss << ",\"pcie_bandwidth\":{";
-             first = true;
-             add_field("acc", metrics.pcie_bandwidth_acc);
-             add_field("inst", metrics.pcie_bandwidth_inst);
-             ss << "}";
-
-             ss << ",\"pcie_count_acc\":{";
-             first = true;
-             add_field("l0_to_recov", metrics.pcie_l0_to_recov_count_acc);
-             add_field("replay", metrics.pcie_replay_count_acc);
-             add_field("replay_rover", metrics.pcie_replay_rover_count_acc);
-             ss << "}";
-
-             ss << ",\"xgmi_data_acc\":{";
-             first = true;
-             add_array("read", metrics.xgmi_read_data_acc);
-             add_array("write", metrics.xgmi_write_data_acc);
-             ss << "}";
-
-             ss << ",\"current\":{";
-             first = true;
-             add_array("gfxclks", metrics.current_gfxclks);
-             add_array("socclks", metrics.current_socclks);
-             add_array("vclk0s", metrics.current_vclk0s);
-             add_array("dclk0s", metrics.current_dclk0s);
-             ss << "}";
-
-             add_array("vcn_activity", metrics.vcn_activity);
-             }                                                                      },
-            {5,
-             [&]
-             {
-             add_array("jpeg_activity_percent", metrics.jpeg_activity);
-
-             ss << ",\"pcie_nak_count_acc\":{";
-             first = true;
-             add_field("sent", metrics.pcie_nak_sent_count_acc);
-             add_field("rcvd", metrics.pcie_nak_rcvd_count_acc);
-             ss << "}";
-             }                                                                      },
-            {6,
-             [&]
-             {
-             add_field("accumulation_counter", metrics.accumulation_counter);
-             add_field("num_partition", metrics.num_partition);
-             add_field("pcie_lc_perf_other_end_recovery",
-             metrics.pcie_lc_perf_other_end_recovery);
-
-             ss << ",\"residency_acc\":{";
-             first = true;
-             add_field("prochot", metrics.prochot_residency_acc);
-             add_field("ppt", metrics.ppt_residency_acc);
-             add_field("socket_thm", metrics.socket_thm_residency_acc);
-             add_field("vr_thm", metrics.vr_thm_residency_acc);
-             add_field("hbm_thm", metrics.hbm_thm_residency_acc);
-             ss << "}";
-
-             // xcp_stats is too annoying and unimportant to serialize.
-             }                                                                      },
-            {7,
-             [&]
-             {
-             add_field("vram_max_bandwidth", metrics.vram_max_bandwidth);
-             add_array("xgmi_link_status", metrics.xgmi_link_status);
-             }                                                                      },
-        };
-
-        int current_revision = m_context.amdsmi_metrics_version.content_revision;
-        for(auto& block : blocks)
-        {
-            if(current_revision < block.min_content_revision)
-                break;
-            block.serialize();
-        }
-
-        ss << "}";
-        return ss.str();
-    }
-
-    int                     m_device; /**< Device ID. */
-    amdsmi_processor_handle m_target; /**< AMD SMI handle of the GPU. */
-    context                 m_context; /**< Cached GPU context and stats. */
+    int                     m_hip_device; /**< HIP device. */
+    amdsmi_processor_handle m_amdsmi_device; /**< AMD SMI device. */
 
 }; // class hip_monitor
 
@@ -1242,20 +744,19 @@ public:
         ss << "}";
         return ss.str();
     }
+
+    std::string get_used_temperature_type_name() const override
+    {
+        return "gpu";
+    }
 private:
     cuda_monitor()
     {
-        PRIMBENCH_NVML_CHECK(nvmlInit());
-
         PRIMBENCH_CHECK(cudaGetDevice(&m_cuda_device));
 
-        PRIMBENCH_NVML_CHECK(nvmlDeviceGetHandleByIndex(0, &m_nvml_device));
+        PRIMBENCH_NVML_CHECK(nvmlInit());
 
-        // TODO: Remove?
-        // These can't be turned into a member initializer list,
-        // because the above amdsmi_init() call must happen first.
-        // m_target  = get_target();
-        // m_context = get_context(m_target);
+        PRIMBENCH_NVML_CHECK(nvmlDeviceGetHandleByIndex(0, &m_nvml_device));
     }
 
     ~cuda_monitor()
@@ -1558,9 +1059,6 @@ private:
 
         ss << ",\"flags\":" << serialize_flags(flags);
 
-        // if(settings.output_monitor_context) // TODO: Add back
-        //     ss << ",\"monitor\":" << monitor.serialize_context();
-
         ss << "}";
         return ss.str();
     }
@@ -1592,7 +1090,7 @@ private:
 
         ss << ",\"backend\":" << monitor.serialize_backend_info();
 
-        // ss << ",\"temp_type\":\"" << monitor.get_temp_type_name(monitor.get_temp_type()) << "\""; // TODO: Add back
+        ss << ",\"temperature_type\":\"" << monitor.get_used_temperature_type_name() << "\"";
 
         char host_name[HOST_NAME_MAX + 1]; // +1 for null terminator
         if(gethostname(host_name, sizeof(host_name)) != 0)
@@ -1688,7 +1186,6 @@ private:
         ss << ",\"max_gpu_temp\":" << s.max_gpu_temp;
         ss << ",\"max_warming_secs\":" << s.max_warming_secs;
         ss << ",\"max_cooling_secs\":" << s.max_cooling_secs;
-        ss << ",\"output_monitor_context\":" << s.output_monitor_context;
         ss << ",\"output_batches\":" << s.output_batches;
         ss << ",\"spaces_per_indent\":" << s.spaces_per_indent;
         ss << ",\"stream_blocking_timeout_secs\":" << s.stream_blocking_timeout_secs;
@@ -1950,9 +1447,7 @@ private:
                 ss << "{";
                 ss << "\"batch_ms\":" << batch.batch_ms;
                 ss << ",\"iterations_ms\":" << serialize_iterations_ms(batch.iterations_ms);
-                // ss << ",\"amdsmi_stats_after_iterations\":" // TODO: Put back
-                //    << amdsmi.serialize_stats(batch.stats);
-                // ss << "}";
+                ss << "}";
             }
             ss << "]";
         }
@@ -2932,9 +2427,7 @@ public:
             double batch_gpu_ms = std::accumulate(iterations_ms.begin(), iterations_ms.end(), 0.0);
             m_times.emplace_back(batch_gpu_ms);
 
-            // auto stats = m_monitor.get_stats(); // TODO: Put back
-
-            m_logger.save(batch_gpu_ms, iterations_ms); // TODO: Put back , stats);
+            m_logger.save(batch_gpu_ms, iterations_ms);
 
             // Compute noise (CV) for recent window
             auto window_start = m_times.end() - std::min(iterations, s.batch_window_size);
@@ -3483,7 +2976,6 @@ public:
                "max-gpu-temp",
                "max-warming-secs",
                "max-cooling-secs",
-               "output-monitor-context",
                "output-batches",
                "spaces-per-indent",
                "stream-blocking-timeout-secs"};
@@ -4143,11 +3635,6 @@ private:
             std::cerr << "Error: --max-cooling-secs must be greater than 0\n";
             exit(EXIT_FAILURE);
         }
-
-        s.output_monitor_context = cli.get<bool>(
-            "output-monitor-context",
-            s.output_monitor_context,
-            "Output a `monitor` object in the context object, containing details about the GPU.");
 
         s.output_batches = cli.get<bool>(
             "output-batches",

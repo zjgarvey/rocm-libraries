@@ -147,7 +147,7 @@ It outputs this `results.json`:
             "gpu_arch": "gfx90a",
             "gpu_pci_bus_id": "0000:83:00.0",
             "library_build_type": "debug",
-            "temp_type": "edge",
+            "temperature_type": "edge",
             "host_name": "host",
             "date": "2025-11-24T15:01:50+00:00",
             "hip_version": "6.4.43482-0f2d60242",
@@ -170,7 +170,6 @@ It outputs this `results.json`:
             "max_gpu_temp": 60,
             "max_warming_secs": 60,
             "max_cooling_secs": 60,
-            "output_monitor_context": false,
             "output_batches": false,
             "spaces_per_indent": 4,
             "stream_blocking_timeout_secs": 10
@@ -270,7 +269,6 @@ You can also pass `--help` to benchmarks to print the available options.
 | `--max-gpu-temp`                         | Maximum GPU temperature in °C. Too low slows benchmarks; too high increases noise. (default: 60)                                                                                   |
 | `--max-warming-secs`                     | Maximum seconds allowed for GPU warming before an error is thrown. (default: 60)                                                                                                   |
 | `--max-cooling-secs`                     | Maximum seconds allowed for GPU cooling before an error is thrown. (default: 60)                                                                                                   |
-| `--output-monitor-context`               | Output a `monitor` object in the context, containing GPU details.                                                                                                                  |
 | `--output-batches`                       | Output a `batches` array for each specialization, containing per-batch details.                                                                                                    |
 | `--spaces-per-indent`                    | Number of spaces per indentation level in JSON output. Set to 0 for no indentation. (default: 4)                                                                                   |
 | `--stream-blocking-timeout-secs`         | Maximum stream blocking duration in seconds before timing out. Stream is blocked while queueing kernel calls. Use `primbench::flags::sync` if kernel is synchronous. (default: 10) |
@@ -352,9 +350,11 @@ Temperatures are read using AMD SMI/NVML. Warming uses short GPU workloads; cool
 
 ### GPU Temperature Sensor Selection
 
-primbench supports multiple GPU temperature sensors exposed by AMD SMI/NVML, such as *edge* and *hotspot*. At startup, it probes the available sensors and selects the first one that successfully returns a reading. The chosen sensor type is cached and used consistently for warming, cooling, and reporting. If no supported sensor can be read, primbench terminates with an error.
+primbench supports multiple GPU temperature sensors exposed by AMD SMI, such as `edge` and `hotspot`. At startup, it probes the available sensors and selects the first one that successfully returns a reading. The chosen sensor type is cached and used consistently for warming, cooling, and reporting. If no supported sensor can be read, primbench terminates with an error.
 
-The selected temperature sensor type is recorded in the JSON output as `context.general.temp_type`.
+The selected temperature sensor type is recorded in the JSON output as `context.general.temperature_type`.
+
+primbench always uses the GPU temperature sensor called `gpu` for CUDA benchmarks.
 
 ### GPU Cache Clearing
 
