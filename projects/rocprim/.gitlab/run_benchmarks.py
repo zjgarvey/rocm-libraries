@@ -50,7 +50,6 @@ def run_benchmarks(
     max_gpu_temp,
     max_warming_secs,
     max_cooling_secs,
-    output_hip_device_properties_context,
     output_monitor_context,
     output_batches,
     spaces_per_indent,
@@ -148,8 +147,6 @@ def run_benchmarks(
             args += ["--max-warming-secs", max_warming_secs]
         if max_cooling_secs:
             args += ["--max-cooling-secs", max_cooling_secs]
-        if output_hip_device_properties_context:
-            args += ["--output-hip-device-properties-context"]
         if output_monitor_context:
             args += ["--output-monitor-context"]
         if output_batches:
@@ -295,13 +292,6 @@ def main():
         required=False,
     )
     parser.add_argument(
-        "--output-hip-device-properties-context",
-        help="Output a `hip_device_properties` object in the context, containing GPU details",
-        default=False,
-        action="store_true",
-        required=False,
-    )
-    parser.add_argument(
         "--output-monitor-context",
         help="Output a `monitor` object in the context, containing GPU details",
         default=False,
@@ -351,7 +341,6 @@ def main():
         args.max_gpu_temp,
         args.max_warming_secs,
         args.max_cooling_secs,
-        args.output_hip_device_properties_context,
         args.output_monitor_context,
         args.output_batches,
         args.spaces_per_indent,

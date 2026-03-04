@@ -165,8 +165,6 @@ struct settings
     uint16_t    max_gpu_temp            = 60; /**< Maximum GPU temperature */
     double      max_warming_secs        = 60.0; /**< Max GPU warmup time */
     double      max_cooling_secs        = 60.0; /**< Max GPU cooldown time */
-    bool        output_hip_device_properties_context
-        = false; /**< Flag to output HIP device properties context */
     bool     output_monitor_context = false; /**< Flag to output monitor context */
     bool     output_batches        = false; /**< Flag to output batch details */
     uint32_t spaces_per_indent     = 4; /**< JSON indentation spaces */
@@ -1312,227 +1310,6 @@ struct FlagTag
 
 } // namespace flags
 
-#ifdef __HIP__
-/**
- * \brief Returns a JSON string describing the current HIP device's properties.
- */
-inline std::string serialize_hip_device_properties()
-{
-    std::ostringstream ss;
-    ss << "{";
-    ss << std::boolalpha;
-
-    bool first     = true;
-    auto add_comma = [&]()
-    {
-        if(!first)
-            ss << ",";
-        first = false;
-    };
-
-    auto add_field = [&](std::string_view name, const auto& value)
-    {
-        add_comma();
-        ss << "\"" << name << "\":" << value;
-    };
-
-    auto add_bool = [&](std::string_view name, const bool& value) { add_field(name, value); };
-
-    auto add_string = [&](std::string_view name, const std::string& string)
-    {
-        add_comma();
-        ss << "\"" << name << "\":\"" << string << "\"";
-    };
-
-    auto add_dim2 = [&](std::string_view name, auto&& arr)
-    {
-        add_comma();
-        ss << "\"" << name << "\":{\"x\":" << arr[0] << ",\"y\":" << arr[1] << "}";
-    };
-
-    auto add_dim3 = [&](std::string_view name, auto&& arr)
-    {
-        add_comma();
-        ss << "\"" << name << "\":{\"x\":" << arr[0] << ",\"y\":" << arr[1]
-            << ",\"z\":" << arr[2] << "}";
-    };
-
-    int device_id;
-    PRIMBENCH_CHECK(hipGetDevice(&device_id));
-
-    hipDeviceProp_t dev_prop;
-    PRIMBENCH_CHECK(hipGetDeviceProperties(&dev_prop, device_id));
-
-    ss << "\"identity\":{";
-    add_string("name", dev_prop.name);
-    add_string("gcn_arch_name", dev_prop.gcnArchName);
-    add_field("asic_revision", dev_prop.asicRevision);
-    ss << "}";
-
-    ss << ",\"clocks\":{";
-    first = true;
-    add_field("core_hz", dev_prop.clockRate);
-    add_field("instruction_hz", dev_prop.clockInstructionRate);
-    add_field("memory_hz", dev_prop.memoryClockRate);
-    ss << "}";
-
-    ss << ",\"compute\":{";
-
-    first = true;
-    add_field("mode", dev_prop.computeMode);
-
-    ss << ",\"capability\":{";
-    first = true;
-    add_field("major", dev_prop.major);
-    add_field("minor", dev_prop.minor);
-    ss << "}";
-
-    ss << ",\"execution\":{";
-    first = true;
-    add_field("max_threads_per_block", dev_prop.maxThreadsPerBlock);
-    add_field("max_threads_per_multiprocessor", dev_prop.maxThreadsPerMultiProcessor);
-    add_field("multi_processor_count", dev_prop.multiProcessorCount);
-    add_field("regs_per_block", dev_prop.regsPerBlock);
-    add_field("warp_size", dev_prop.warpSize);
-    ss << "}";
-
-    ss << ",\"limits\":{";
-    first = true;
-    add_dim3("grid_size", dev_prop.maxGridSize);
-    add_dim3("threads_dim", dev_prop.maxThreadsDim);
-    ss << "}";
-
-    ss << "}"; // End of "compute" object.
-
-    ss << ",\"memory\":{";
-
-    ss << "\"global\":{";
-    first = true;
-    add_field("total", dev_prop.totalGlobalMem);
-    add_field("pitch", dev_prop.memPitch);
-    add_field("bus_width", dev_prop.memoryBusWidth);
-    add_field("l2_cache_size", dev_prop.l2CacheSize);
-    ss << "}";
-
-    ss << ",\"shared\":{";
-    first = true;
-    add_field("per_block", dev_prop.sharedMemPerBlock);
-    add_field("per_multi_processor", dev_prop.maxSharedMemoryPerMultiProcessor);
-    ss << "}";
-
-    ss << ",\"const\":{";
-    first = true;
-    add_field("total", dev_prop.totalConstMem);
-    ss << "}";
-
-    ss << "}"; // End of "memory" object.
-
-    ss << ",\"pci\":{";
-    first = true;
-    add_field("bus_id", dev_prop.pciBusID);
-    add_field("device_id", dev_prop.pciDeviceID);
-    add_field("domain_id", dev_prop.pciDomainID);
-    ss << "}";
-
-    ss << ",\"texture\":{";
-    first = true;
-    add_field("alignment", dev_prop.textureAlignment);
-    add_field("pitch_alignment", dev_prop.texturePitchAlignment);
-    add_field("max_1d", dev_prop.maxTexture1D);
-    add_field("max_1d_linear", dev_prop.maxTexture1DLinear);
-    add_dim2("max_2d", dev_prop.maxTexture2D);
-    add_dim3("max_3d", dev_prop.maxTexture3D);
-    ss << "}";
-
-    ss << ",\"capabilities\":{";
-
-    ss << "\"architecture\":{";
-
-    const auto arch = dev_prop.arch;
-
-    ss << "\"atomics\":{";
-    first = true;
-    add_bool("float_atomic_add", arch.hasFloatAtomicAdd);
-    add_bool("global_float_atomic_exch", arch.hasGlobalFloatAtomicExch);
-    add_bool("global_int32_atomics", arch.hasGlobalInt32Atomics);
-    add_bool("global_int64_atomics", arch.hasGlobalInt64Atomics);
-    add_bool("shared_float_atomic_exch", arch.hasSharedFloatAtomicExch);
-    add_bool("shared_int32_atomics", arch.hasSharedInt32Atomics);
-    add_bool("shared_int64_atomics", arch.hasSharedInt64Atomics);
-    ss << "}";
-
-    ss << ",\"warp\":{";
-    first = true;
-    add_bool("warp_ballot", arch.hasWarpBallot);
-    add_bool("warp_shuffle", arch.hasWarpShuffle);
-    add_bool("warp_vote", arch.hasWarpVote);
-    ss << "}";
-
-    ss << ",\"misc\":{";
-    first = true;
-    add_bool("3d_grid", arch.has3dGrid);
-    add_bool("doubles", arch.hasDoubles);
-    add_bool("dynamic_parallelism", arch.hasDynamicParallelism);
-    add_bool("funnel_shift", arch.hasFunnelShift);
-    add_bool("surface_funcs", arch.hasSurfaceFuncs);
-    add_bool("sync_threads_ext", arch.hasSyncThreadsExt);
-    add_bool("thread_fence_system", arch.hasThreadFenceSystem);
-    ss << "}";
-
-    ss << "}"; // End of "architecture" object.
-
-    ss << ",\"cooperative_multi_device\":{";
-
-    ss << "\"launch\":" << static_cast<bool>(dev_prop.cooperativeMultiDeviceLaunch);
-
-    ss << ",\"unmatched\":{";
-    first = true;
-    add_bool("block_dim", dev_prop.cooperativeMultiDeviceUnmatchedBlockDim);
-    add_bool("func", dev_prop.cooperativeMultiDeviceUnmatchedFunc);
-    add_bool("grid_dim", dev_prop.cooperativeMultiDeviceUnmatchedGridDim);
-    add_bool("shared_mem", dev_prop.cooperativeMultiDeviceUnmatchedSharedMem);
-    ss << "}";
-
-    ss << "}"; // End of "cooperative_multi_device" object.
-
-    ss << ",\"device\":{";
-
-    ss << "\"compute\":{";
-    first = true;
-    add_bool("concurrent_kernels", dev_prop.concurrentKernels);
-    add_bool("cooperative_launch", dev_prop.cooperativeLaunch);
-    add_bool("is_large_bar", dev_prop.isLargeBar);
-    add_bool("kernel_exec_timeout_enabled", dev_prop.kernelExecTimeoutEnabled);
-    ss << "}";
-
-    ss << ",\"memory\":{";
-    first = true;
-    add_bool("can_map_host_memory", dev_prop.canMapHostMemory);
-    add_bool("concurrent_managed_access", dev_prop.concurrentManagedAccess);
-    add_bool("direct_managed_mem_access_from_host", dev_prop.directManagedMemAccessFromHost);
-    add_bool("managed_memory", dev_prop.managedMemory);
-    add_bool("pageable_memory_access", dev_prop.pageableMemoryAccess);
-    add_bool("pageable_memory_access_uses_host_page_tables",
-                dev_prop.pageableMemoryAccessUsesHostPageTables);
-    ss << "}";
-
-    ss << ",\"misc\":{";
-    first = true;
-    add_bool("ecc_enabled", dev_prop.ECCEnabled);
-    add_bool("integrated", dev_prop.integrated);
-    add_bool("is_multi_gpu_board", dev_prop.isMultiGpuBoard);
-    add_bool("tcc_driver", dev_prop.tccDriver);
-    ss << "}";
-
-    ss << "}"; // End of "device" object.
-
-    ss << "}"; // End of "capabilities" object.
-
-    ss << "}";
-    return ss.str();
-}
-#endif // __HIP__
-
 /**
  * \brief Logger for saving benchmark results in JSON format.
  *
@@ -1781,11 +1558,6 @@ private:
 
         ss << ",\"flags\":" << serialize_flags(flags);
 
-        #ifdef __HIP__ // TODO: This feels hacky
-        if(settings.output_hip_device_properties_context)
-            ss << ",\"hip_device_properties\":" << serialize_hip_device_properties();
-        #endif
-
         // if(settings.output_monitor_context) // TODO: Add back
         //     ss << ",\"monitor\":" << monitor.serialize_context();
 
@@ -1916,8 +1688,6 @@ private:
         ss << ",\"max_gpu_temp\":" << s.max_gpu_temp;
         ss << ",\"max_warming_secs\":" << s.max_warming_secs;
         ss << ",\"max_cooling_secs\":" << s.max_cooling_secs;
-        ss << ",\"output_hip_device_properties_context\":"
-           << s.output_hip_device_properties_context;
         ss << ",\"output_monitor_context\":" << s.output_monitor_context;
         ss << ",\"output_batches\":" << s.output_batches;
         ss << ",\"spaces_per_indent\":" << s.spaces_per_indent;
@@ -3713,7 +3483,6 @@ public:
                "max-gpu-temp",
                "max-warming-secs",
                "max-cooling-secs",
-               "output-hip-device-properties-context",
                "output-monitor-context",
                "output-batches",
                "spaces-per-indent",
@@ -4374,12 +4143,6 @@ private:
             std::cerr << "Error: --max-cooling-secs must be greater than 0\n";
             exit(EXIT_FAILURE);
         }
-
-        s.output_hip_device_properties_context
-            = cli.get<bool>("output-hip-device-properties-context",
-                            s.output_hip_device_properties_context,
-                            "Output a `hip_device_properties` object in the context object, "
-                            "containing details about the GPU.");
 
         s.output_monitor_context = cli.get<bool>(
             "output-monitor-context",

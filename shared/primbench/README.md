@@ -170,7 +170,6 @@ It outputs this `results.json`:
             "max_gpu_temp": 60,
             "max_warming_secs": 60,
             "max_cooling_secs": 60,
-            "output_hip_device_properties_context": false,
             "output_monitor_context": false,
             "output_batches": false,
             "spaces_per_indent": 4,
@@ -271,7 +270,6 @@ You can also pass `--help` to benchmarks to print the available options.
 | `--max-gpu-temp`                         | Maximum GPU temperature in °C. Too low slows benchmarks; too high increases noise. (default: 60)                                                                                   |
 | `--max-warming-secs`                     | Maximum seconds allowed for GPU warming before an error is thrown. (default: 60)                                                                                                   |
 | `--max-cooling-secs`                     | Maximum seconds allowed for GPU cooling before an error is thrown. (default: 60)                                                                                                   |
-| `--output-hip-device-properties-context` | Output a `hip_device_properties` object in the context, containing GPU details.                                                                                                    |
 | `--output-monitor-context`               | Output a `monitor` object in the context, containing GPU details.                                                                                                                  |
 | `--output-batches`                       | Output a `batches` array for each specialization, containing per-batch details.                                                                                                    |
 | `--spaces-per-indent`                    | Number of spaces per indentation level in JSON output. Set to 0 for no indentation. (default: 4)                                                                                   |
