@@ -3346,21 +3346,7 @@ public:
         return true;
     }
 
-    /**
-     * \brief Run all queued benchmarks and print progress/results.
-     *
-     * Performs the following:
-     * - Ensures run() is called only once per algorithm executor.
-     * - Sorts benchmarks to achieve a consistent order.
-     * - Validates that all benchmarks have the same algorithm name (`algo`).
-     * - Verifies that at least one benchmark is queued.
-     * - Ensures that all human-readable specialization names (`name`) are unique.
-     * - Computes output column widths and prints the benchmark header.
-     * - Executes each benchmark and prints progress/results.
-     * - Outputs a summary after all benchmarks are complete.
-     *
-     * \throws Exits the program with EXIT_FAILURE on validation errors.
-     */
+    /// Prepares and runs all queued benchmark specializations.
     void run()
     {
         static bool run_called = false;
