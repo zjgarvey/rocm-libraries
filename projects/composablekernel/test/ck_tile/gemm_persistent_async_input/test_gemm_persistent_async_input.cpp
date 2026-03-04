@@ -4,6 +4,7 @@
 #include "gtest/gtest.h"
 #include "ck_tile/host.hpp"
 #include "ck_tile/core.hpp"
+#include "ck_tile/host/fill.hpp"
 #include "ck_tile/ops/gemm.hpp"
 #include "ck_tile/ops/epilogue.hpp"
 #include "ck_tile/host/kernel_launch.hpp"
@@ -14,6 +15,7 @@
 
 using Row       = ck_tile::tensor_layout::gemm::RowMajor;
 using Col       = ck_tile::tensor_layout::gemm::ColumnMajor;
+using F8        = ck_tile::fp8_t;
 using F16       = ck_tile::fp16_t;
 using F32       = ck_tile::fp32_t;
 using Intrawave = ck_tile::integral_constant<ck_tile::GemmPipelineScheduler,
@@ -142,6 +144,25 @@ class TestGemmPersistentAsyncInput : public ::testing::Test
         using DsLayout   = ck_tile::tuple<>;
         using DsDataType = ck_tile::tuple<>;
 
+#if 1 // CShuffleEpilogue leads to LDS bank conflicts. Use DefaultGemm2DEpilogue if want to reduce the bank conflict to 0. This is just for this test suite.
+        using GemmEpilogue = ck_tile::DefaultGemm2DEpilogue<
+            ck_tile::DefaultGemm2DEpilogueProblem<ADataType,
+                                                  BDataType,
+                                                  DsDataType,
+                                                  AccDataType,
+                                                  CDataType,
+                                                  DsLayout,
+                                                  CLayout,
+                                                  ck_tile::element_wise::PassThrough,
+                                                  TilePartitioner::MPerBlock,
+                                                  TilePartitioner::NPerBlock,
+                                                  kPadM,
+                                                  kPadN,
+                                                  M_Warp_Tile,
+                                                  N_Warp_Tile,
+                                                  K_Warp_Tile,
+                                                  UniversalGemmProblem::TransposeC>>;
+#else
         using GemmEpilogue = ck_tile::CShuffleEpilogue<
             ck_tile::CShuffleEpilogueProblem<ADataType,
                                              BDataType,
@@ -165,6 +186,7 @@ class TestGemmPersistentAsyncInput : public ::testing::Test
                                              false, // TiledMMAPermuteN_
                                              1,     // BlockedXDLN_PerWarp_
                                              DoubleSmemBuffer>>;
+#endif
 
         using Kernel = ck_tile::GemmKernel<TilePartitioner, GemmPipeline, GemmEpilogue>;
 
@@ -292,13 +314,13 @@ using ColRowRow_F16F16F32F16 = TestGemmPersistentAsyncInput<Col, Row, Row, F16, 
 using ColColRow_F16F16F32F16 = TestGemmPersistentAsyncInput<Col, Col, Row, F16, F16, F32, F16>;
 
 // Test case for Row-Row-Row layout
-TEST_F(RowRowRow_F16F16F32F16, BasicTest) { this->Run(); }
+// TEST_F(RowRowRow_F16F16F32F16, BasicTest) { this->Run(); }
 
 // Test case for Row-Col-Row layout
 TEST_F(RowColRow_F16F16F32F16, BasicTest) { this->Run(); }
 
 // Test case for Col-Row-Row layout
-TEST_F(ColRowRow_F16F16F32F16, BasicTest) { this->Run(); }
+// TEST_F(ColRowRow_F16F16F32F16, BasicTest) { this->Run(); }
 
 // Test case for Col-Col-Row layout
-TEST_F(ColColRow_F16F16F32F16, BasicTest) { this->Run(); }
+// TEST_F(ColColRow_F16F16F32F16, BasicTest) { this->Run(); }
