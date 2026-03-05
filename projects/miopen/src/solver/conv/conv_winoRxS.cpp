@@ -696,14 +696,12 @@ static bool IsApplicableBase(const ExecutionContext& ctx, const ProblemDescripti
     static const auto strict = TensorDescriptor::LayoutValidationMode::StrictDecreasingStrides;
 
     // clang-format off
-    const bool stride_w_ok = (problem.GetKernelStrideW() == 1 || problem.GetKernelStrideW() == 2);
-    const bool stride_h_match = (problem.GetKernelStrideW() == problem.GetKernelStrideH());
-    const bool dilation_w_ok = (problem.GetDilationW() == 1);
-    const bool dilation_h_ok = (problem.GetDilationH() == 1);
-    const bool bias_ok = (problem.GetBias() == 0);
-    const bool layout_ok = problem.GetIn().IsPossibleLayout4D5D("NCHW", strict);
-
-    if (!(stride_w_ok && stride_h_match && dilation_w_ok && dilation_h_ok && bias_ok && layout_ok))
+    if (!((problem.GetKernelStrideW() == 1 || problem.GetKernelStrideW() == 2)
+        && problem.GetKernelStrideW() == problem.GetKernelStrideH()
+        && problem.GetDilationW() == 1
+        && problem.GetDilationH() == 1
+        && problem.GetBias() == 0
+        && problem.GetIn().IsPossibleLayout4D5D("NCHW", strict)))
         return false;
         // clang-format on
 
@@ -1162,10 +1160,7 @@ bool ConvBinWinogradRxSf2x3g1::IsApplicable(const ExecutionContext& ctx,
     if(env::disabled(MIOPEN_DEBUG_AMD_WINOGRAD_RXS_F2X3_G1))
         return false;
 
-    if(problem.GetGroupCount() != 1)
-        return false;
-
-    return IsApplicableBase<2, 3>(ctx, problem);
+    return IsApplicableBase<2, 3>(ctx, problem) && problem.GetGroupCount() == 1;
 }
 
 float ConvBinWinogradRxSf2x3g1::GetWti(const ExecutionContext& ctx,
@@ -1184,8 +1179,8 @@ ConvSolution ConvBinWinogradRxSf2x3g1::GetSolution(const ExecutionContext& ctx,
 template struct ConvBinWinoRxS<2, 3>;
 template struct ConvBinWinoRxS<3, 2>;
 
-template struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinoRxS<2, 3>;
-template struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinoRxS<3, 2>;
+template struct TransposedConvBinWinoRxS<2, 3>;
+template struct TransposedConvBinWinoRxS<3, 2>;
 
 } // namespace conv
 } // namespace solver

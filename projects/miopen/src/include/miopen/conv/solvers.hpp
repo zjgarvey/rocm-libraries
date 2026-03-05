@@ -5056,10 +5056,11 @@ struct ConvWinogradNHWCTransposingSolver
     inline static Problem Transpose(const Problem& problem)
     {
         auto transposed_problem = Base::Transpose(problem);
-        // CRITICAL: Update cached layout strings to match the transposed strides.
+        // CRITICAL: Attempt to update cached layout strings to match transposed strides.
         // Some inner solvers (e.g., RxSf2x3g1) check IsLayoutDefault() which validates
-        // cached layout strings (not actual strides). Without this update, the cached
-        // strings remain as NHWC even though strides are now NCHW, causing rejection.
+        // cached layout strings. Note: For degenerate dimensions (N=1, C=1, etc.), the cached
+        // string may not be updated since strides satisfy multiple layouts. Solvers using
+        // IsPossibleLayout4D5D() will work correctly regardless as they check actual strides.
         transposed_problem.HeuristicUpdateLayouts();
         return transposed_problem;
     }

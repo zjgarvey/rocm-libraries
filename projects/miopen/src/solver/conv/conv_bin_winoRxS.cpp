@@ -187,10 +187,11 @@ static inline bool IsShaderContraintsMet(const miopen::ExecutionContext& ctx,
 
     // Use IsPossibleLayout4D5D to check actual tensor strides rather than cached layout string
     // This allows transposed solvers to work correctly when they modify tensor strides
-    static const auto strict2 = miopen::TensorDescriptor::LayoutValidationMode::StrictDecreasingStrides;
-    if(!(problem.GetIn().IsPossibleLayout4D5D("NCHW", strict2) &&
-         problem.GetWeights().IsPossibleLayout4D5D("NCHW", strict2) &&
-         problem.GetOut().IsPossibleLayout4D5D("NCHW", strict2)))
+    static const auto strict =
+        miopen::TensorDescriptor::LayoutValidationMode::StrictDecreasingStrides;
+    if(!(problem.GetIn().IsPossibleLayout4D5D("NCHW", strict) &&
+         problem.GetWeights().IsPossibleLayout4D5D("NCHW", strict) &&
+         problem.GetOut().IsPossibleLayout4D5D("NCHW", strict)))
         return false;
 
     // clang-format off
@@ -515,9 +516,6 @@ ConvSolution ConvBinWinogradRxS::GetSolution(const ExecutionContext& ctx,
 
     return result;
 }
-
-template struct TransposedConvBinWinoRxS<2, 3>;
-template struct TransposedConvBinWinoRxS<3, 2>;
 
 } // namespace conv
 } // namespace solver
