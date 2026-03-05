@@ -5012,21 +5012,22 @@ struct ConvDepthwiseFwd2D final : ConvTunableSolver<PerformanceConfigConvDepthwi
     uint32_t GetSupportedSolutionCount(const ExecutionContext&,
                                        const miopen::conv::ProblemDescription&) const;
 };
-template <class Inner>
-struct ConvWinogradNHWCTransposingSolver
-    : TransposingSolver<ConvWinogradNHWCTransposingSolver<Inner>,
-                        ConvSolver,
-                        miopen::conv::ProblemDescription,
-                        miopen::conv::TransposeConvInvokeParams,
-                        Inner>
+/// Common base for ConvWinogradNHWC transposing solvers (tunable and non-tunable).
+/// Provides ConvertFromApiParams, ConvertForInnerSolver, Transpose, and GetTransposes.
+/// Template params:
+///   Derived    - CRTP derived class
+///   Inner      - the inner (NCHW) winograd solver
+///   SolverBase - ConvSolver or ConvTunableSolver<PerformanceConfigType>
+template <class Derived, class Inner, class SolverBase>
+struct ConvWinogradNHWCTransposingBase : TransposingSolver<Derived,
+                                                           SolverBase,
+                                                           miopen::conv::ProblemDescription,
+                                                           miopen::conv::TransposeConvInvokeParams,
+                                                           Inner>
 {
     using Problem      = miopen::conv::ProblemDescription;
     using InvokeParams = miopen::conv::TransposeConvInvokeParams;
-    using Base         = TransposingSolver<ConvWinogradNHWCTransposingSolver<Inner>,
-                                           ConvSolver,
-                                           Problem,
-                                           InvokeParams,
-                                           Inner>;
+    using Base         = TransposingSolver<Derived, SolverBase, Problem, InvokeParams, Inner>;
 
     /// Convert from API params to TransposeConvInvokeParams.
     /// The API passes DataInvokeParams for Fwd/Bwd and WrWInvokeParams for WrW.
@@ -5104,85 +5105,24 @@ struct ConvWinogradNHWCTransposingSolver
     }
 };
 
-/// Tunable variant of ConvWinogradNHWCTransposingSolver.
-/// Uses ConvTunableSolver<Inner::PerformanceConfigType> as Base so that the transposed
+/// Non-tunable transposing wrapper for NHWC winograd solvers.
+template <class Inner>
+struct ConvWinogradNHWCTransposingSolver
+    : ConvWinogradNHWCTransposingBase<ConvWinogradNHWCTransposingSolver<Inner>, Inner, ConvSolver>
+{
+};
+
+/// Tunable transposing wrapper for NHWC winograd solvers.
+/// Uses ConvTunableSolver<Inner::PerformanceConfigType> as base so that the transposed
 /// solver properly exposes tuning methods (GetDefaultPerformanceConfig, IsValidPerformanceConfig,
 /// Search, GetSolution with config). The TransposingSolverGetSolution<..., true> specialization
 /// handles delegation of all tunable methods to the inner solver with transposed problems.
 template <class Inner>
 struct ConvWinogradNHWCTransposingTunableSolver
-    : TransposingSolver<ConvWinogradNHWCTransposingTunableSolver<Inner>,
-                        ConvTunableSolver<typename Inner::PerformanceConfigType>,
-                        miopen::conv::ProblemDescription,
-                        miopen::conv::TransposeConvInvokeParams,
-                        Inner>
+    : ConvWinogradNHWCTransposingBase<ConvWinogradNHWCTransposingTunableSolver<Inner>,
+                                      Inner,
+                                      ConvTunableSolver<typename Inner::PerformanceConfigType>>
 {
-    using Problem      = miopen::conv::ProblemDescription;
-    using InvokeParams = miopen::conv::TransposeConvInvokeParams;
-    using Base         = TransposingSolver<ConvWinogradNHWCTransposingTunableSolver<Inner>,
-                                           ConvTunableSolver<typename Inner::PerformanceConfigType>,
-                                           Problem,
-                                           InvokeParams,
-                                           Inner>;
-
-    static InvokeParams ConvertFromApiParams(const AnyInvokeParams& any_params)
-    {
-        if(any_params.IsOfType<miopen::conv::WrWInvokeParams>())
-        {
-            const auto& wrw_params = any_params.CastTo<miopen::conv::WrWInvokeParams>();
-            return InvokeParams{wrw_params};
-        }
-        const auto& data_params = any_params.CastTo<miopen::conv::DataInvokeParams>();
-        return InvokeParams{data_params};
-    }
-
-    static AnyInvokeParams ConvertForInnerSolver(const InvokeParams& params)
-    {
-        if(params.is_wrw)
-            return params.ToWrWInvokeParams();
-        return params.ToDataInvokeParams();
-    }
-
-    inline static Problem Transpose(const Problem& problem)
-    {
-        auto transposed_problem = Base::Transpose(problem);
-        transposed_problem.HeuristicUpdateLayouts();
-        return transposed_problem;
-    }
-
-    inline static auto GetTransposes(const Problem& problem)
-    {
-        const bool is_wrw = problem.IsDirectionBackwardWrW();
-
-        auto ret = std::array<ProblemTensorTransposeDescriptor<Problem, InvokeParams>, 3>{{
-            {
-                &Problem::GetIn,
-                &InvokeParams::inDesc,
-                &InvokeParams::in,
-                nullptr,
-                "NCDHW",
-                true,
-            },
-            {
-                &Problem::GetWeights,
-                &InvokeParams::wDesc,
-                is_wrw ? nullptr : &InvokeParams::w,
-                is_wrw ? &InvokeParams::w_as_output : nullptr,
-                "NCDHW",
-                !is_wrw,
-            },
-            {
-                &Problem::GetOut,
-                &InvokeParams::outDesc,
-                is_wrw ? &InvokeParams::out_as_input : nullptr,
-                is_wrw ? nullptr : &InvokeParams::out,
-                "NCDHW",
-                is_wrw,
-            },
-        }};
-
-        return ret;
-    }
 };
 
 struct TransposedConvBinWinograd3x3U final : ConvWinogradNHWCTransposingSolver<ConvBinWinograd3x3U>
