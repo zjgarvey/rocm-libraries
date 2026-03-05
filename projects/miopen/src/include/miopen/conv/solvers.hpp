@@ -5238,8 +5238,17 @@ struct TransposedConvBinWinoRxS final
     }
 };
 
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wweak-template-vtables"
+#endif
+
 extern template struct TransposedConvBinWinoRxS<2, 3>;
 extern template struct TransposedConvBinWinoRxS<3, 2>;
+
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 template <int WinoDataH, int WinoFilterH, int WinoDataW = WinoDataH, int WinoFilterW = WinoFilterH>
 struct TransposedConvMPBidirectWinograd_xdlops final
@@ -5255,12 +5264,18 @@ struct TransposedConvMPBidirectWinograd_xdlops final
     }
 };
 
-#ifndef CONV_MP_BIDIRECTIONAL_WINOGRAD_CPP
+// To suppress misleading clang warnings
+#if defined(__clang__) && defined(CONV_MP_BIDIRECTIONAL_WINOGRAD_CPP)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wweak-template-vtables"
+#endif
 extern template struct TransposedConvMPBidirectWinograd_xdlops<2, 3>;
 extern template struct TransposedConvMPBidirectWinograd_xdlops<3, 3>;
 extern template struct TransposedConvMPBidirectWinograd_xdlops<4, 3>;
 extern template struct TransposedConvMPBidirectWinograd_xdlops<5, 3>;
 extern template struct TransposedConvMPBidirectWinograd_xdlops<6, 3>;
+#if defined(__clang__) && defined(CONV_MP_BIDIRECTIONAL_WINOGRAD_CPP)
+#pragma clang diagnostic pop
 #endif
 
 // Test helper functions for metadata validation
