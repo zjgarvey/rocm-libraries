@@ -49,10 +49,7 @@ bool ConvBinWinograd3x3U::IsApplicable(const ExecutionContext& ctx,
     if(!problem.Is2d())
         return false;
     if(!(problem.IsDirectionForward() || problem.IsDirectionBackwardData()))
-    {
-        MIOPEN_LOG_I("ConvBinWinograd3x3U::IsApplicable: Direction is not Forward or BackwardData");
         return false;
-    }
     if(!(ctx.rmv.IsV2orV3() && ctx.use_asm_kernels))
         return false;
 
@@ -107,7 +104,8 @@ bool ConvBinWinograd3x3U::IsApplicable(const ExecutionContext& ctx,
         && problem.GetInChannels() % 2 == 0
         && problem.GetInChannels() >= (device_is_gfx8 ? 16 : 18)
         && problem.IsFp32()
-        && problem.GetGroupCount() == 1;
+        && problem.GetGroupCount() == 1
+        && problem.GetIn().IsPossibleLayout4D5D("NCHW", strict);
         /// && (isForwardDirection() ? _weights_layout == "KCHW" : _weights_layout == "CKHW" )
         /// Actually, K<->C flpping is controlled by separate flag, so we can support either
         /// layout in both directions.

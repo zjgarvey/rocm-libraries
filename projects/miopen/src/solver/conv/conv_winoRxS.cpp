@@ -1176,6 +1176,13 @@ ConvSolution ConvBinWinogradRxSf2x3g1::GetSolution(const ExecutionContext& ctx,
     return tunable.GetSolution(ctx, problem, tunable.GetDefaultPerformanceConfig(ctx, problem));
 }
 
+// Out-of-line definition of SolverDbId() to anchor vtable for explicit template instantiations
+template <int Winodata, int Winofilter>
+const std::string& TransposedConvBinWinoRxS<Winodata, Winofilter>::SolverDbId() const
+{
+    return this->template GetSolverDbId<TransposedConvBinWinoRxS<Winodata, Winofilter>>();
+}
+
 template struct ConvBinWinoRxS<2, 3>;
 template struct ConvBinWinoRxS<3, 2>;
 

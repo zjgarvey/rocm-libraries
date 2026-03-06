@@ -5232,10 +5232,7 @@ template <int Winodata, int Winofilter>
 struct TransposedConvBinWinoRxS final
     : ConvWinogradNHWCTransposingTunableSolver<ConvBinWinoRxS<Winodata, Winofilter>>
 {
-    const std::string& SolverDbId() const override
-    {
-        return this->template GetSolverDbId<TransposedConvBinWinoRxS<Winodata, Winofilter>>();
-    }
+    const std::string& SolverDbId() const override;
 };
 
 #if defined(__clang__)

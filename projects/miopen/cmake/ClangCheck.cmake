@@ -1,7 +1,7 @@
 # Copyright © Advanced Micro Devices, Inc., or its affiliates.
 # SPDX-License-Identifier:  MIT
 
-set(CLANG_FORMAT_PRUNE -path "./build" -prune -o -path "./build_develop" -prune -o -path "./install" -prune -o -path "./fin" -prune -o)
+set(CLANG_FORMAT_PRUNE -path "./build" -prune -o -path "./install" -prune -o -path "./fin" -prune -o)
 
 # Note: The clang-format in /opt/rocm produces different results than the one in /usr/bin.  MIOpen
 # formatting is based on the one in /usr/bin so we use that one
