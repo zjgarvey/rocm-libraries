@@ -24,6 +24,8 @@
  *
  *******************************************************************************/
 
+#define CONV_BIN_WINO_RXS_CPP
+
 #include <miopen/conv/solvers.hpp>
 
 #include <miopen/buffer_info.hpp>
@@ -1183,11 +1185,11 @@ const std::string& TransposedConvBinWinoRxS<Winodata, Winofilter>::SolverDbId() 
     return this->template GetSolverDbId<TransposedConvBinWinoRxS<Winodata, Winofilter>>();
 }
 
-template struct ConvBinWinoRxS<2, 3>;
-template struct ConvBinWinoRxS<3, 2>;
+template struct MIOPEN_INTERNALS_EXPORT ConvBinWinoRxS<2, 3>;
+template struct MIOPEN_INTERNALS_EXPORT ConvBinWinoRxS<3, 2>;
 
-template struct TransposedConvBinWinoRxS<2, 3>;
-template struct TransposedConvBinWinoRxS<3, 2>;
+template struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinoRxS<2, 3>;
+template struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinoRxS<3, 2>;
 
 } // namespace conv
 } // namespace solver
