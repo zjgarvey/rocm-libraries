@@ -613,8 +613,12 @@ struct tile_window_with_static_distribution
                 constexpr auto lds_ys_offset = [&]() {
                     if constexpr(static_move_ys)
                     {
+                        using BottomViewTensorAdaptor =
+                            typename remove_cvref_t<decltype(tensor_descriptor)>::Base;
+                        const auto bottom_view_tensor_adaptor = BottomViewTensorAdaptor{
+                            typename BottomViewTensorAdaptor::TTransforms{}};
                         const auto coord_ys_offset =
-                            make_tensor_coordinate(decltype(tensor_descriptor){}, idx_ys_offset);
+                            make_tensor_coordinate(bottom_view_tensor_adaptor, idx_ys_offset);
                         return coord_ys_offset.get_offset();
                     }
                     else

@@ -30,7 +30,8 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
         constexpr index_t KPerBlock = Problem::BlockGemmShape::kK;
         constexpr index_t ROWS      = is_a_load_tr<Problem> ? KPerBlock : MPerBlock;
         constexpr index_t COLS      = is_a_load_tr<Problem> ? MPerBlock : KPerBlock;
-        return make_naive_tensor_descriptor(make_tuple(ROWS, COLS), make_tuple(COLS, 1));
+        return make_naive_tensor_descriptor(make_tuple(number<ROWS>{}, number<COLS>{}),
+                                            make_tuple(number<COLS>{}, number<1>{}));
     }
 
     template <typename Problem>
@@ -40,7 +41,8 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
         constexpr index_t KPerBlock = Problem::BlockGemmShape::kK;
         constexpr index_t ROWS      = is_a_load_tr<Problem> ? KPerBlock : NPerBlock;
         constexpr index_t COLS      = is_a_load_tr<Problem> ? NPerBlock : KPerBlock;
-        return make_naive_tensor_descriptor(make_tuple(ROWS, COLS), make_tuple(COLS, 1));
+        return make_naive_tensor_descriptor(make_tuple(number<ROWS>{}, number<COLS>{}),
+                                            make_tuple(number<COLS>{}, number<1>{}));
     }
 
     template <typename Problem,
@@ -70,7 +72,10 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
             constexpr index_t L1              = PacksPerLdsRow;
             constexpr index_t L0              = MPerBlock * KPerBlock / (L1 * L2);
             constexpr auto a_lds_block_desc_0 = make_naive_tensor_descriptor(
-                make_tuple(L0, L1, L2), make_tuple(L1 * L2, L2, 1), number<KPack>{}, number<1>{});
+                make_tuple(number<L0>{}, number<L1>{}, number<L2>{}),
+                make_tuple(number<L1 * L2>{}, number<L2>{}, number<1>{}),
+                number<KPack>{},
+                number<1>{});
 
             const auto a_lds_block_desc_1 = transform_tensor_descriptor(
                 a_lds_block_desc_0,
@@ -83,16 +88,18 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
             constexpr index_t MRowsPerLdsRow = integer_divide_ceil(PacksPerLdsRow, KPacksPerBlock);
             const auto a_lds_block_desc_2    = transform_tensor_descriptor(
                 a_lds_block_desc_1,
-                make_tuple(make_pass_through_transform(L0),
-                           make_unmerge_transform(make_tuple(MRowsPerLdsRow, KPacksPerBlock)),
-                           make_pass_through_transform(L2)),
+                make_tuple(make_pass_through_transform(number<L0>{}),
+                           make_unmerge_transform(
+                               make_tuple(number<MRowsPerLdsRow>{}, number<KPacksPerBlock>{})),
+                           make_pass_through_transform(number<L2>{})),
                 make_tuple(sequence<0>{}, sequence<1>{}, sequence<2>{}),
                 make_tuple(sequence<0>{}, sequence<1, 2>{}, sequence<3>{}));
 
             const auto a_lds_block_desc_3 = transform_tensor_descriptor(
                 a_lds_block_desc_2,
-                make_tuple(make_merge_transform(make_tuple(L0, MRowsPerLdsRow)),
-                           make_merge_transform(make_tuple(KPacksPerBlock, L2))),
+                make_tuple(
+                    make_merge_transform(make_tuple(number<L0>{}, number<MRowsPerLdsRow>{})),
+                    make_merge_transform(make_tuple(number<KPacksPerBlock>{}, number<L2>{}))),
                 make_tuple(sequence<0, 1>{}, sequence<2, 3>{}),
                 make_tuple(sequence<0>{}, sequence<1>{}));
             return a_lds_block_desc_3;
@@ -126,12 +133,15 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
             constexpr index_t L1              = PacksPerLdsRow;
             constexpr index_t L0              = NPerBlock * KPerBlock / (L1 * L2);
             constexpr auto b_lds_block_desc_0 = make_naive_tensor_descriptor(
-                make_tuple(L0, L1, L2), make_tuple(L1 * L2, L2, 1), number<KPack>{}, number<1>{});
+                make_tuple(number<L0>{}, number<L1>{}, number<L2>{}),
+                make_tuple(number<L1 * L2>{}, number<L2>{}, number<1>{}),
+                number<KPack>{},
+                number<1>{});
 
             const auto b_lds_block_desc_1 = transform_tensor_descriptor(
                 b_lds_block_desc_0,
                 make_tuple(make_xor_transform(make_tuple(number<L0>{}, number<L1>{})),
-                           make_pass_through_transform(L2)),
+                           make_pass_through_transform(number<L2>{})),
                 make_tuple(sequence<0, 1>{}, sequence<2>{}),
                 make_tuple(sequence<0, 1>{}, sequence<2>{}));
 
@@ -139,16 +149,18 @@ struct GemmPipelineAgBgCrCompAsyncDefaultPolicy
             constexpr index_t NRowsPerLdsRow = integer_divide_ceil(PacksPerLdsRow, KPacksPerBlock);
             const auto b_lds_block_desc_2    = transform_tensor_descriptor(
                 b_lds_block_desc_1,
-                make_tuple(make_pass_through_transform(L0),
-                           make_unmerge_transform(make_tuple(NRowsPerLdsRow, KPacksPerBlock)),
-                           make_pass_through_transform(L2)),
+                make_tuple(make_pass_through_transform(number<L0>{}),
+                           make_unmerge_transform(
+                               make_tuple(number<NRowsPerLdsRow>{}, number<KPacksPerBlock>{})),
+                           make_pass_through_transform(number<L2>{})),
                 make_tuple(sequence<0>{}, sequence<1>{}, sequence<2>{}),
                 make_tuple(sequence<0>{}, sequence<1, 2>{}, sequence<3>{}));
 
             const auto b_lds_block_desc_3 = transform_tensor_descriptor(
                 b_lds_block_desc_2,
-                make_tuple(make_merge_transform(make_tuple(L0, NRowsPerLdsRow)),
-                           make_merge_transform(make_tuple(KPacksPerBlock, L2))),
+                make_tuple(
+                    make_merge_transform(make_tuple(number<L0>{}, number<NRowsPerLdsRow>{})),
+                    make_merge_transform(make_tuple(number<KPacksPerBlock>{}, number<L2>{}))),
                 make_tuple(sequence<0, 1>{}, sequence<2, 3>{}),
                 make_tuple(sequence<0>{}, sequence<1>{}));
             return b_lds_block_desc_3;

@@ -29,6 +29,7 @@ template <typename Transforms,
           typename TopDimensionHiddenIds>
 struct tensor_adaptor
 {
+    using TTransforms = Transforms;
     CK_TILE_HOST_DEVICE static constexpr index_t get_num_of_transform()
     {
         return Transforms::size();
