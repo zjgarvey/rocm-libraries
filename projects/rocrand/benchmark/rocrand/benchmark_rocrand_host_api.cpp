@@ -24,10 +24,7 @@
 
 #include <rocrand/rocrand.h>
 
-#include <fstream>
-#include <map>
-#include <string>
-#include <vector>
+#include <optional>
 
 enum distribution
 {
