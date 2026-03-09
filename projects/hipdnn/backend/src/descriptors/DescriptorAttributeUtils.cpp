@@ -213,6 +213,34 @@ void getPointwiseMode(hipdnn_data_sdk::data_objects::PointwiseMode source,
     }
 }
 
+void getOperationType(hipdnnOperationType_t source,
+                      hipdnnBackendAttributeType_t attributeType,
+                      int64_t requestedElementCount,
+                      int64_t* elementCount,
+                      void* arrayOfElements,
+                      const char* errorPrefix)
+{
+    checkGetArgs(HIPDNN_TYPE_OPERATION_TYPE_EXT, attributeType, errorPrefix);
+
+    if(arrayOfElements == nullptr || requestedElementCount == 0)
+    {
+        THROW_IF_NULL(elementCount,
+                      HIPDNN_STATUS_BAD_PARAM_NULL_POINTER,
+                      std::string(errorPrefix) + ": elementCount is null");
+        *elementCount = 1;
+        return;
+    }
+
+    THROW_IF_FALSE(requestedElementCount >= 1,
+                   HIPDNN_STATUS_BAD_PARAM,
+                   std::string(errorPrefix) + ": requestedElementCount < 1");
+    std::memcpy(arrayOfElements, &source, sizeof(hipdnnOperationType_t));
+    if(elementCount != nullptr)
+    {
+        *elementCount = 1;
+    }
+}
+
 void setOptionalFloat(flatbuffers::Optional<float>& target,
                       hipdnnBackendAttributeType_t attributeType,
                       int64_t elementCount,
