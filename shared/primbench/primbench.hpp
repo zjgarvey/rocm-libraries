@@ -25,6 +25,7 @@
     #include <hip/hip_runtime.h>
 #elif defined(__CUDACC__)
     #include <nvml.h>
+    #include <cuda/std/chrono>
 #else
     #error "Unsupported GPU platform"
 #endif
@@ -1615,28 +1616,22 @@ __global__ void block_stream_kernel(volatile int32_t* is_blocked,
 #else
 /// Kernel that blocks the GPU stream until unblocked or timeout occurs.
 __global__ void block_stream_kernel(volatile int32_t* is_blocked,
-                            volatile int32_t* timeout_flag,
-                            double            timeout_seconds)
-{
-    return; // TODO: Port nvbench/blocking_kernel.cu here
-
-// TODO: Something like this:
-/*
-
-#include <cuda/std/chrono>
-
-__global__ void busy_wait_kernel(double seconds)
+                                    volatile int32_t* timeout_flag,
+                                    double            timeout_seconds)
 {
     using clock = cuda::std::chrono::high_resolution_clock;
-    auto start = clock::now();
-    auto duration = cuda::std::chrono::duration<double>(seconds);
+    auto start_time = clock::now();
+    cuda::std::chrono::duration<double> timeout_duration(timeout_seconds);
 
-    while (cuda::std::chrono::duration<double>(clock::now() - start) < duration)
+    while (*is_blocked == 1)
     {
+        auto elapsed = cuda::std::chrono::duration<double>(clock::now() - start_time);
+        if (elapsed >= timeout_duration)
+        {
+            *timeout_flag = 1; // Signal timeout to host.
+            break; // Exit loop.
+        }
     }
-}
-
-*/
 }
 #endif
 
@@ -2174,8 +2169,6 @@ public:
             std::cerr << "Error: Can't call run() before calling set_items()\n";
             exit(EXIT_FAILURE);
         }
-
-        const auto& s = m_settings;
 
         std::string name            = m_meta.serialize_name();
         std::string serialized_meta = m_meta.serialize();
