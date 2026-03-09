@@ -11,6 +11,27 @@
 #include "ck_tile/ops/epilogue.hpp"
 #include "ck_tile/ops/gemm.hpp"
 
+enum struct GemmPipelineType
+{
+    CompV3,
+    CompV4
+};
+
+template <GemmPipelineType PT, typename Problem>
+struct GemmPipelineTypeSelector;
+
+template <typename Problem>
+struct GemmPipelineTypeSelector<GemmPipelineType::CompV3, Problem>
+{
+    using pipeline = ck_tile::GemmPipelineAgBgCrCompV3<Problem>;
+};
+
+template <typename Problem>
+struct GemmPipelineTypeSelector<GemmPipelineType::CompV4, Problem>
+{
+    using pipeline = ck_tile::GemmPipelineAgBgCrCompV4<Problem>;
+};
+
 template <typename ADataType, typename BDataType, typename AccDataType, typename CDataType>
 auto calculate_rtol_atol(const ck_tile::index_t K,
                          const ck_tile::index_t kbatch,
@@ -56,6 +77,7 @@ class TestCkTileStreamK : public ::testing::Test
     static constexpr ck_tile::index_t N_Tile = std::tuple_element_t<8, Tuple>::value;
     static constexpr ck_tile::index_t K_Tile = std::tuple_element_t<9, Tuple>::value;
     static constexpr bool Persistent         = std::tuple_element_t<10, Tuple>::value;
+    static constexpr auto PipelineType       = std::tuple_element_t<11, Tuple>::value;
 
     template <ck_tile::StreamKReductionStrategy ReductionStrategy,
               bool PadM       = true,
@@ -79,8 +101,8 @@ class TestCkTileStreamK : public ::testing::Test
         constexpr bool kPadK      = PadK;
         constexpr bool preshuffle = Preshuffle;
 
-        constexpr bool DoubleSmemBuffer   = false;
-        constexpr int kBlockPerCu         = 1;
+        constexpr bool DoubleSmemBuffer = (PipelineType == GemmPipelineType::CompV4) ? true : false;
+        constexpr int kBlockPerCu       = 1;
         constexpr bool StructuredSparsity = false;
         constexpr bool NumWaveGroup       = 1;
 
@@ -119,7 +141,7 @@ class TestCkTileStreamK : public ::testing::Test
                                                                            scheduler>;
         // For initial testing, we will just test with one pipeline.
         // More extensive testing is coming later and will test other pipelines.
-        using GemmPipeline = ck_tile::GemmPipelineAgBgCrCompV3<UniversalGemmProblem>;
+        using GemmPipeline = GemmPipelineTypeSelector<PipelineType, UniversalGemmProblem>::pipeline;
 
         using GemmEpilogue = ck_tile::CShuffleEpilogue<
             ck_tile::CShuffleEpilogueProblem<ADataType,

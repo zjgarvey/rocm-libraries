@@ -6,6 +6,7 @@
 #include <type_traits>
 #include "gtest/gtest.h"
 #include "ck_tile/host.hpp"
+#include "test_gemm_streamk_util.hpp"
 
 using F8   = ck_tile::fp8_t;
 using F16  = ck_tile::half_t;
@@ -15,6 +16,9 @@ using F32  = float;
 
 using Row = ck_tile::tensor_layout::gemm::RowMajor;
 using Col = ck_tile::tensor_layout::gemm::ColumnMajor;
+
+using CompV3 = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompV3>;
+using CompV4 = ck_tile::integral_constant<GemmPipelineType, GemmPipelineType::CompV4>;
 
 using Persistent    = std::true_type;
 using NonPersistent = std::false_type;
