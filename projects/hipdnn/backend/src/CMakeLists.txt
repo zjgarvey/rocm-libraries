@@ -37,6 +37,7 @@ add_library(
     descriptors/PointwiseOperationDescriptor.cpp
     descriptors/RMSNormOperationDescriptor.cpp
     descriptors/TensorDescriptor.cpp
+    descriptors/NodeFactory.cpp
     descriptors/VariantDescriptor.cpp
     handle/HandleFactory.cpp
     handle/Handle.cpp
