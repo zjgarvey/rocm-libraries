@@ -3122,8 +3122,8 @@ public:
         // Capture custom arguments after all have been registered.
         m_settings.custom_args = m_cli.get_all_custom_options();
 
-        ensure_specializations_exist();
         filter_specializations();
+        ensure_specializations_exist();
         sort_specializations();
 
         std::string algorithm = get_common_algorithm();
@@ -3304,6 +3304,20 @@ private:
         }
     }
 
+    /// Only keep filtered specializations, based on their name.
+    void filter_specializations()
+    {
+        std::regex pattern(m_settings.filter);
+        specializations.erase(std::remove_if(specializations.begin(),
+                                                    specializations.end(),
+                                                    [&pattern](const auto& spec) {
+                                                        return !std::regex_search(
+                                                            spec.get()->meta().serialize_name(),
+                                                            pattern);
+                                                    }),
+                                     specializations.end());
+    }
+
     /// Ensures that at least one specialization is queued.
     void ensure_specializations_exist()
     {
@@ -3317,20 +3331,6 @@ private:
             }
             exit(EXIT_FAILURE);
         }
-    }
-
-    /// Only keep filtered specializations, based on their name.
-    void filter_specializations()
-    {
-        std::regex pattern(m_settings.filter);
-        specializations.erase(std::remove_if(specializations.begin(),
-                                                    specializations.end(),
-                                                    [&pattern](const auto& spec) {
-                                                        return !std::regex_search(
-                                                            spec.get()->meta().serialize_name(),
-                                                            pattern);
-                                                    }),
-                                     specializations.end());
     }
 
     /// Sorts all registered specializations alphabetically by name.
