@@ -845,8 +845,7 @@ public:
                                uint16_t         end_temp,
                                double           elapsed_host_secs,
                                double           elapsed_gpu_secs,
-                               bool             noise_timeout,
-                               const monitor&   monitor)
+                               bool             noise_timeout)
     {
         output_json_specialization(index,
                                    name,
@@ -862,8 +861,7 @@ public:
                                    end_temp,
                                    elapsed_host_secs,
                                    elapsed_gpu_secs,
-                                   noise_timeout,
-                                   monitor);
+                                   noise_timeout);
 
         if(m_outputting_csv)
         {
@@ -1250,8 +1248,7 @@ private:
                                     uint16_t         end_temp,
                                     double           elapsed_host_secs,
                                     double           elapsed_gpu_secs,
-                                    bool             noise_timeout,
-                                    const monitor&   monitor)
+                                    bool             noise_timeout)
     {
         // Specializations need a comma between them.
         if(!m_first_specialization)
@@ -1277,8 +1274,7 @@ private:
                                                       end_temp,
                                                       elapsed_host_secs,
                                                       elapsed_gpu_secs,
-                                                      noise_timeout,
-                                                      monitor),
+                                                      noise_timeout),
                              2);
 
         m_json_out.flush();
@@ -1313,8 +1309,7 @@ private:
                                          uint16_t         end_temp,
                                          double           elapsed_host_secs,
                                          double           elapsed_gpu_secs,
-                                         bool             noise_timeout,
-                                         const monitor&   monitor) const
+                                         bool             noise_timeout) const
     {
         std::ostringstream ss;
         ss << "{";
@@ -2350,8 +2345,7 @@ private:
                                            gpu_temp,
                                            elapsed_host_secs,
                                            elapsed_gpu_secs,
-                                           noise_timeout,
-                                           m_monitor);
+                                           noise_timeout);
 
             return true;
         }
@@ -3534,8 +3528,7 @@ private:
                                            end_temp,
                                            elapsed_host_secs,
                                            elapsed_gpu_secs,
-                                           noise_timeout,
-                                           get_monitor());
+                                           noise_timeout);
     }
 
     /// Returns the logger singleton.
