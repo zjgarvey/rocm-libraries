@@ -428,7 +428,6 @@ public:
     hip_monitor(hip_monitor&&)                 = delete;
     hip_monitor& operator=(hip_monitor&&)      = delete;
 
-    // TODO: Make this an override of the class monitor.
     /// Singleton accessor.
     static hip_monitor& instance()
     {
@@ -822,18 +821,12 @@ public:
     }
 
     /// Stores a batch of benchmark results.
-    void save(double                    batch_ms,
-              const std::vector<float>& iterations_ms)
-            //   const monitor::stats&     stats) // TODO: Put back
+    void save(double batch_ms, const std::vector<float>& iterations_ms)
     {
-        struct batch batch
-        {};
-
-        batch.batch_ms      = batch_ms;
-        batch.iterations_ms = iterations_ms;
-        // batch.stats  = stats;
-
-        m_batches.push_back(batch);
+        m_batches.push_back({
+            .batch_ms = batch_ms,
+            .iterations_ms = iterations_ms
+        });
     }
 
     /// Outputs JSON and CSV specialization information.
@@ -926,7 +919,6 @@ private:
     {
         double             batch_ms; ///< Total time for the batch.
         std::vector<float> iterations_ms; ///< Time per iteration.
-        // monitor::stats     stats; ///< Monitor stats after batch // TODO: Put back
     };
 
     /// Serializes the start of the JSON file.
