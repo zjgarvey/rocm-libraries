@@ -482,19 +482,9 @@ struct embed : public base_transform<1, UpLengths::size()>
 
         idx_low(number<0>{}) = 0;
 
-        if constexpr(is_known_at_compile_time())
-        {
-            auto static_coefficients = Coefficients{};
-            static_for<0, NDimUp, 1>{}([&idx_low, &idx_up, &static_coefficients, this](auto i) {
-                idx_low(number<0>{}) += idx_up[i] * static_coefficients[i];
-            });
-        }
-        else
-        {
-            static_for<0, NDimUp, 1>{}([&idx_low, &idx_up, this](auto i) {
-                idx_low(number<0>{}) += idx_up[i] * this->coefficients_[i];
-            });
-        }
+        static_for<0, NDimUp, 1>{}([&idx_low, &idx_up, this](auto i) {
+            idx_low(number<0>{}) += idx_up[i] * this->coefficients_[i];
+        });
     }
 
     template <typename LowIdxDiff, typename UpIdxDiff, typename LowIdx, typename UpIdx>
@@ -874,18 +864,8 @@ struct unmerge : public base_transform<1, UpLengths::size()>
         {
             idx_low(number<0>{}) = idx_up[number<NDimUp - 1>{}];
 
-            if constexpr(is_known_at_compile_time())
-            {
-                const auto static_up_lengths_scan =
-                    container_reverse_exclusive_scan(UpLengths{}, multiplies<>{}, number<1>{});
-                static_for<0, NDimUp - 1, 1>{}(
-                    [&](auto i) { idx_low(number<0>{}) += idx_up[i] * up_lengths_scan_[i]; });
-            }
-            else
-            {
-                static_for<0, NDimUp - 1, 1>{}(
-                    [&](auto i) { idx_low(number<0>{}) += idx_up[i] * up_lengths_scan_[i]; });
-            }
+            static_for<0, NDimUp - 1, 1>{}(
+                [&](auto i) { idx_low(number<0>{}) += idx_up[i] * up_lengths_scan_[i]; });
         }
         else
         {
@@ -1282,9 +1262,9 @@ struct modulo : public base_transform<1, 1>
 
         constexpr auto I0 = number<0>{};
 
-        const auto idx_low_old = idx_low;
+        const auto idx_low_old = idx_low[I0];
         idx_low[I0]            = (up_idx[I0] + idx_diff_up[I0]) % modulus_;
-        idx_diff_low[I0]       = idx_low - idx_low_old;
+        idx_diff_low[I0]       = idx_low[I0] - idx_low_old;
     }
 
     CK_TILE_HOST_DEVICE static constexpr bool
@@ -1350,17 +1330,8 @@ struct xor_t : public base_transform<2, 2>
 
         idx_low(number<0>{}) = idx_up[number<0>{}];
 
-        if constexpr(is_known_at_compile_time())
-        {
-            const auto static_up_length = UpLengths{};
-            idx_low(number<1>{}) =
-                idx_up[number<1>{}] ^ (idx_up[number<0>{}] % static_up_length[number<1>{}]);
-        }
-        else
-        {
-            idx_low(number<1>{}) =
-                idx_up[number<1>{}] ^ (idx_up[number<0>{}] % up_lengths_[number<1>{}]);
-        }
+        idx_low(number<1>{}) =
+            idx_up[number<1>{}] ^ (idx_up[number<0>{}] % up_lengths_[number<1>{}]);
     }
 
     template <typename LowIdxDiff, typename UpIdxDiff, typename LowIdx, typename UpIdx>

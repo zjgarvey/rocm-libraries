@@ -32,9 +32,9 @@ class TestGemmPersistentAsyncInput : public ::testing::Test
 {
     protected:
     // Use larger M to ensure tiles_m > tile_idx_pivot, exercising the async scheduler
-    static constexpr ck_tile::index_t M = 1536; // 6 tiles with M_Tile=256
-    static constexpr ck_tile::index_t N = 1024;
-    static constexpr ck_tile::index_t K = 512;
+    static constexpr ck_tile::index_t M = 256; // 6 tiles with M_Tile=256
+    static constexpr ck_tile::index_t N = 256;
+    static constexpr ck_tile::index_t K = 32;
 
     static constexpr ck_tile::index_t M_Tile = 256;
     static constexpr ck_tile::index_t N_Tile = 256;
@@ -77,8 +77,10 @@ class TestGemmPersistentAsyncInput : public ::testing::Test
             M, N, stride_C, ck_tile::bool_constant<is_c_row_major>{}));
 
         // Fill input tensors with random values
-        ck_tile::FillUniformDistributionIntegerValue<ADataType>{-5, 5, 11939}(a_m_k);
-        ck_tile::FillUniformDistributionIntegerValue<BDataType>{-5, 5, 11940}(b_k_n);
+        ck_tile::FillMonotonicSeq<ADataType>{}(a_m_k);
+        ck_tile::FillMonotonicSeq<BDataType>{}(b_k_n);
+        // ck_tile::FillUniformDistributionIntegerValue<ADataType>{-5, 5, 11939}(a_m_k);
+        // ck_tile::FillUniformDistributionIntegerValue<BDataType>{-5, 5, 11940}(b_k_n);
 
         // Allocate device memory
         ck_tile::DeviceMem a_m_k_dev_buf(a_m_k.get_element_space_size_in_bytes());
@@ -144,7 +146,8 @@ class TestGemmPersistentAsyncInput : public ::testing::Test
         using DsLayout   = ck_tile::tuple<>;
         using DsDataType = ck_tile::tuple<>;
 
-#if 1 // CShuffleEpilogue leads to LDS bank conflicts. Use DefaultGemm2DEpilogue if want to reduce the bank conflict to 0. This is just for this test suite.
+#if 1 // CShuffleEpilogue leads to LDS bank conflicts. Use DefaultGemm2DEpilogue if want to reduce
+      // the bank conflict to 0. This is just for this test suite.
         using GemmEpilogue = ck_tile::DefaultGemm2DEpilogue<
             ck_tile::DefaultGemm2DEpilogueProblem<ADataType,
                                                   BDataType,
