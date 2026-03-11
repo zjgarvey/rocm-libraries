@@ -162,7 +162,7 @@ struct UniversalTransposeSolver : TransposePseudoSolver
         auto sln = ConvSolution{};
 
         {
-            const auto tensor_space = problem.input.GetElementSize();
+            const auto tensor_space = problem.input.GetElementSpace();
             const auto cus          = ctx.GetStream().GetMaxComputeUnits();
             const auto build_params = GetDataTypeKBP(problem.input.GetType());
 
@@ -297,18 +297,19 @@ private:
     static TransposeSolution CreateTransposeSolution(const ExecutionContext& ctx,
                                                      const TensorDescriptor& desc)
     {
-        const auto& lens = desc.GetLengths();
+        const auto& lens     = desc.GetLengths();
+        constexpr int n_dims = BatchedTransposeTraits<TransposeSolution>::ndims;
+
         const uint32_t n = static_cast<uint32_t>(lens[0]);
         const uint32_t c = static_cast<uint32_t>(lens[1]);
 
-        constexpr int expected_dims = BatchedTransposeTraits<TransposeSolution>::ndims;
-        if constexpr(expected_dims == 4)
+        if constexpr(n_dims == 4)
         {
             const uint32_t h = static_cast<uint32_t>(lens[2]);
             const uint32_t w = static_cast<uint32_t>(lens[3]);
             return TransposeSolution(ctx, desc.GetType(), n, c, h, w);
         }
-        else // expected_dims == 5
+        else // n_dims == 5
         {
             const uint32_t d = static_cast<uint32_t>(lens[2]);
             const uint32_t h = static_cast<uint32_t>(lens[3]);
@@ -535,7 +536,7 @@ template <class Derived,
           class Problem,
           class InvokeParams,
           class Inner,
-          bool IsTunable = std::is_base_of_v<TunableSolverTrait, Base>>
+          bool IsTunable = std::is_base_of<TunableSolverTrait, Base>>
 struct TransposingSolverGetSolution;
 
 // Forward declaration
@@ -605,7 +606,7 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
                                                Problem,
                                                InvokeParams,
                                                Inner,
-                                               std::is_base_of_v<TunableSolverTrait, Base>>;
+                                               std::is_base_of<TunableSolverTrait, Base>;
 
     using TransposeDescriptor = ProblemTensorTransposeDescriptor<Problem, InvokeParams>;
 
@@ -709,7 +710,9 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
     {
         // Use Derived::Transpose to allow derived classes to override (CRTP pattern)
         const auto transposed_problem = Derived::Transpose(problem);
-        auto ws_size                  = Inner{}.GetWorkspaceSize(ctx, transposed_problem);
+
+        // Calculate workspace needed by inner solver plus transpose buffers
+        auto ws_size = Inner{}.GetWorkspaceSize(ctx, transposed_problem);
         for(const auto& transpose : Derived::GetTransposes(problem))
         {
             const auto& descriptor = (transposed_problem.*(transpose.cdescriptor))();
@@ -718,6 +721,21 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
             ws_size += tensor_size;
         }
         return ws_size;
+    }
+
+    bool IsDynamic() const override
+    {
+        // Delegate to inner solver's IsDynamic() to ensure transposed solvers
+        // are included in dynamic solver searches (Find/Search mode)
+        return Inner{}.IsDynamic();
+    }
+
+    float GetWti(const ExecutionContext& ctx, const Problem& problem) const override
+    {
+        // Delegate to inner solver's GetWti() to ensure transposed solvers
+        // are included in WTI fallback path when TunaNet doesn't predict them
+        const auto transposed_problem = Derived::Transpose(problem);
+        return Inner{}.GetWti(ctx, transposed_problem);
     }
 
     /// Wraps an inner solver's ConvSolution with transpose kernels.
@@ -806,58 +824,60 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
         if(in_transpose_ifs.size() + out_transpose_ifs.size() == 0)
             return sln;
 
-        const auto ws_size = Inner{}.GetWorkspaceSize(ctx, transposed_problem);
+        // Calculate workspace including transpose buffers
+        const auto ws_size = this->GetWorkspaceSize(ctx, problem);
 
-        sln.invoker_factory =
-            [old_factory, old_kernels_end, ws_size, in_transpose_ifs, out_transpose_ifs](
-                const std::vector<Kernel>& kernels) {
-                const auto inner_kernels =
-                    std::vector<Kernel>{kernels.begin(), kernels.begin() + old_kernels_end};
-                std::vector<std::tuple<TransposeDescriptor, Invoker>> in_transpose_invokers,
-                    out_transpose_invokers;
+        sln.invoker_factory = [old_factory, old_kernels_end, in_transpose_ifs, out_transpose_ifs](
+                                  const std::vector<Kernel>& kernels) {
+            const auto inner_kernels =
+                std::vector<Kernel>{kernels.begin(), kernels.begin() + old_kernels_end};
+            std::vector<std::tuple<TransposeDescriptor, Invoker>> in_transpose_invokers,
+                out_transpose_invokers;
 
-                std::transform(in_transpose_ifs.begin(),
-                               in_transpose_ifs.end(),
-                               std::back_inserter(in_transpose_invokers),
-                               [&](const auto& params) {
-                                   return std::make_tuple(std::get<0>(params),
-                                                          std::get<1>(params)(kernels));
-                               });
+            std::transform(in_transpose_ifs.begin(),
+                           in_transpose_ifs.end(),
+                           std::back_inserter(in_transpose_invokers),
+                           [&](const auto& params) {
+                               return std::make_tuple(std::get<0>(params),
+                                                      std::get<1>(params)(kernels));
+                           });
 
-                std::transform(out_transpose_ifs.begin(),
-                               out_transpose_ifs.end(),
-                               std::back_inserter(out_transpose_invokers),
-                               [&](const auto& params) {
-                                   return std::make_tuple(std::get<0>(params),
-                                                          std::get<1>(params)(kernels));
-                               });
+            std::transform(out_transpose_ifs.begin(),
+                           out_transpose_ifs.end(),
+                           std::back_inserter(out_transpose_invokers),
+                           [&](const auto& params) {
+                               return std::make_tuple(std::get<0>(params),
+                                                      std::get<1>(params)(kernels));
+                           });
 
-                auto invoker = old_factory(inner_kernels);
+            auto invoker = old_factory(inner_kernels);
 
-                return [invoker, in_transpose_invokers, out_transpose_invokers, ws_size](
-                           const Handle& handle, const AnyInvokeParams& any_params) {
-                    const auto invoke_params = Derived::ConvertFromApiParams(any_params);
-                    auto transposed_params   = invoke_params;
+            return [invoker, in_transpose_invokers, out_transpose_invokers](
+                       const Handle& handle, const AnyInvokeParams& any_params) {
+                const auto invoke_params = Derived::ConvertFromApiParams(any_params);
+                auto transposed_params   = invoke_params;
 
-                    handle.ResetKernelTime();
+                handle.ResetKernelTime();
 
-                    SegmentedGpuBuffer allocator{handle, invoke_params.workspace, ws_size};
+                SegmentedGpuBuffer allocator{handle, invoke_params.workspace, 0};
 
-                    ProblemTensorTransposeGroup transposeGroup{handle,
-                                                               allocator,
-                                                               in_transpose_invokers,
-                                                               out_transpose_invokers,
-                                                               invoke_params,
-                                                               transposed_params};
+                ProblemTensorTransposeGroup transposeGroup{handle,
+                                                           allocator,
+                                                           in_transpose_invokers,
+                                                           out_transpose_invokers,
+                                                           invoke_params,
+                                                           transposed_params};
 
-                    // Execute the invoker provided by the inner solver
-                    // Use Derived::ConvertForInnerSolver to convert params if needed
-                    MIOPEN_LOG_I2("Executing the inner solver invoker");
-                    const auto time = handle.GetKernelTime();
-                    invoker(handle, Derived::ConvertForInnerSolver(transposed_params));
-                    handle.AccumKernelTime(time);
-                };
+                // Execute the invoker provided by the inner solver
+                // Use Derived::ConvertForInnerSolver to convert params if needed
+                MIOPEN_LOG_I2("Executing the inner solver invoker");
+                const auto time = handle.GetKernelTime();
+                invoker(handle, Derived::ConvertForInnerSolver(transposed_params));
+                handle.AccumKernelTime(time);
             };
+        };
+
+        sln.workspace_sz = ws_size;
 
         return sln;
     }
