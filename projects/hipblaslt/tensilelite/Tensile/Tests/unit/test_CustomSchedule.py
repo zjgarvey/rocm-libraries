@@ -51,6 +51,8 @@ def create_base_kernel():
             "DataTypeB": _mock_dtype(),
             "TransposeA": False,
             "TransposeB": False,
+            "TLUA": True,
+            "TLUB": False,
         },
         "MacroTile0": 0, "MacroTile1": 0, "DepthU": 64,
         "PrefetchGlobalRead": 0, "PrefetchLocalRead": 0, "DirectToLds": 1,  "DtlPlusLdsBuf": False,
@@ -102,7 +104,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 256, "DepthU": 64,
@@ -175,7 +177,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB,
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB,
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 96, "DepthU": 64,
@@ -213,7 +215,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 96, "MacroTile1": 256, "DepthU": 64,
@@ -240,7 +242,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 192, "MacroTile1": 256, "DepthU": 64,
@@ -275,7 +277,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 192, "DepthU": 64,
@@ -300,7 +302,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 160, "MacroTile1": 256, "DepthU": 64,
@@ -325,7 +327,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 160, "DepthU": 64,
@@ -356,7 +358,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 240, "DepthU": 64,
@@ -381,7 +383,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 208, "DepthU": 64,
@@ -413,7 +415,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 224, "MacroTile1": 256, "DepthU": 64,
@@ -445,7 +447,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 192, "MacroTile1": 320, "DepthU": 64,
@@ -485,7 +487,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": mt0, "MacroTile1": mt1, "DepthU": 64,
@@ -518,7 +520,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 256, "MacroTile1": 224, "DepthU": 64,
@@ -550,7 +552,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 320, "MacroTile1": 192, "DepthU": 64,
@@ -587,7 +589,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 240, "MacroTile1": 256, "DepthU": 64,
@@ -619,7 +621,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 208, "MacroTile1": 256, "DepthU": 64,
@@ -650,7 +652,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 128, "MacroTile1": 224, "DepthU": 64,
@@ -742,7 +744,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 352, "MacroTile1": 192, "DepthU": 64,
@@ -772,7 +774,7 @@ class TestCustomScheduleBF16:
         dtype_16bit = _mock_dtype(is_16bit=True, num_bytes=2)
         kernel["ProblemType"].update({
             "DataType": dtype_16bit, "DataTypeA": dtype_16bit, "DataTypeB": dtype_16bit,
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "MacroTile0": 224, "MacroTile1": 320, "DepthU": 64,
@@ -807,7 +809,7 @@ class TestCustomScheduleTF32:
         """Tests the 192x256x32 TF32 schedule."""        
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "UseF32XEmulation": True, "UseDirect32XEmulation": True,
@@ -894,7 +896,7 @@ class TestCustomScheduleTF32:
         """Tests the 256x256x32 TF32 TN schedule."""
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "UseF32XEmulation": True, "UseDirect32XEmulation": True,
@@ -932,7 +934,7 @@ class TestCustomScheduleTF32:
         """Tests the 256x192x32 TF32 TN schedule."""
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "UseF32XEmulation": True, "UseDirect32XEmulation": True,
@@ -998,7 +1000,7 @@ class TestCustomScheduleTF32:
         """Tests the 128x128x32 TF32 schedule."""
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         macro_tile = (128,128,32)
         mi_wave_group = (2,2)
@@ -1006,7 +1008,7 @@ class TestCustomScheduleTF32:
 
         kernel.update({
             "UseF32XEmulation": True, "UseDirect32XEmulation": True,
-            "ForceUnrollSubIter": (True if plr == 0 else False), # internal state/config that needs to be set explicitly 
+            "ForceUnrollSubIter": (macro_tile[2] == mi[2]), # production sets True when DU == matrixInstK (Solution.py:1442)
             "MacroTile0": macro_tile[0], "MacroTile1": macro_tile[1], "DepthU": macro_tile[2],
             "PrefetchGlobalRead": 2, "PrefetchLocalRead": plr,
             "GlobalReadVectorWidthA": 4, "GlobalReadVectorWidthB": 4, "LocalReadVectorWidth": 4,
@@ -1043,7 +1045,7 @@ class TestCustomScheduleTF32:
         """Tests the 128x128x64 TF32 TN schedule."""
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         kernel.update({
             "UseF32XEmulation": True, "UseDirect32XEmulation": True,
@@ -1082,7 +1084,7 @@ class TestCustomScheduleTF32:
 
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
 
         du = 64
@@ -1117,7 +1119,7 @@ class TestCustomScheduleTF32:
         """Tests the 64x128x64 & 128x64x64 TF32 TN schedules."""
         kernel = create_base_kernel()
         kernel["ProblemType"].update({
-            "TransposeA": transA, "TransposeB": transB
+            "TransposeA": transA, "TransposeB": transB, "TLUA": not transA, "TLUB": transB
         })
         du = 64
         mi = [16,16,32,1]
