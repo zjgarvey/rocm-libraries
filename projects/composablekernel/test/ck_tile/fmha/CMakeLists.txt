@@ -7,15 +7,21 @@ set(FMHA_FWD_INSTANCES "tile_fmha_fwd_instances")
 set(TEST_NAME "test_ck_tile_fmha")
 
 function(add_gtest_fwd test_group)
-    if((GPU_TARGETS MATCHES "gfx90a" AND CK_USE_FP8_ON_UNSUPPORTED_ARCH) OR GPU_TARGETS MATCHES "gfx9[45]|gfx12")
-        set(V_TYPES "fp16" "bf16" "fp8bf16" "fp32")
-    elseif((GPU_TARGETS MATCHES "gfx90a" AND NOT CK_USE_FP8_ON_UNSUPPORTED_ARCH) OR GPU_TARGETS MATCHES "gfx11")
-        set(V_TYPES "fp16" "bf16" "fp32")
-    endif()
+    set(V_TYPES "fp16" "bf16" "fp8bf16" "fp32" "mxfp8" "mxfp4" "sageattnv3" "sageattnv3fp16")
     set(CPP_TYPE_fp16 "FmhaFwdFp16")
     set(CPP_TYPE_bf16 "FmhaFwdBf16")
     set(CPP_TYPE_fp8bf16 "FmhaFwdFp8Bf16")
     set(CPP_TYPE_fp32 "FmhaFwdFp32")
+    set(CPP_TYPE_mxfp8 "FmhaFwdMxFp8")
+    set(CPP_TYPE_mxfp4 "FmhaFwdMxFp4")
+    set(CPP_TYPE_sageattnv3 "FmhaFwdSageAttnV3")
+    set(CPP_TYPE_sageattnv3fp16 "FmhaFwdSageAttnV3Fp16")
+
+    set(sources)
+    if(TARGET ${FMHA_FWD_INSTANCES})
+        get_target_property(sources ${FMHA_FWD_INSTANCES} SOURCES)
+        message(VERBOSE "${FMHA_FWD_INSTANCES} SOURCES ${sources}")
+    endif()
 
     set(sources)
     if(TARGET ${FMHA_FWD_INSTANCES})
@@ -32,8 +38,11 @@ function(add_gtest_fwd test_group)
         endif()
         add_gtest_executable(${name} test_fmha_fwd.cpp)
         get_test_property(${name} LABELS COMMON_LABELS)
-        set_tests_properties(${name} PROPERTIES LABELS "${COMMON_LABELS};${TEST_NAME};${test_group};CK_TILE_FMHA_TESTS")
+        set_tests_properties(${name} PROPERTIES LABELS "${COMMON_LABELS};${TEST_NAME};${test_group}")
         target_compile_definitions(${name} PRIVATE DataTypeConfig=${CPP_TYPE_${type}})
+        if(type STREQUAL "sageattnv3" OR type STREQUAL "sageattnv3fp16" OR type STREQUAL "mxfp8" OR type STREQUAL "mxfp4")
+            target_compile_definitions(${name} PRIVATE CK_USE_NATIVE_MX_SUPPORT=1)
+        endif()
         target_link_libraries(${name} PRIVATE ${FMHA_FWD_INSTANCES})
         list(APPEND all_tests ${name})
     endforeach()
@@ -62,7 +71,7 @@ function(add_gtest_bwd test_group)
         endif()
         add_gtest_executable(${name} test_fmha_bwd.cpp)
         get_test_property(${name} LABELS COMMON_LABELS)
-        set_tests_properties(${name} PROPERTIES LABELS "${COMMON_LABELS};${TEST_NAME};${test_group};CK_TILE_FMHA_TESTS")
+        set_tests_properties(${name} PROPERTIES LABELS "${COMMON_LABELS};${TEST_NAME};${test_group}")
         target_compile_definitions(${name} PRIVATE DataTypeConfig=${CPP_TYPE_${type}})
         target_link_libraries(${name} PRIVATE ${FMHA_BWD_INSTANCES})
         list(APPEND all_tests ${name})
@@ -74,13 +83,15 @@ endfunction()
 
 add_gtest_fwd(${TEST_NAME}_fwd)
 add_gtest_bwd(${TEST_NAME}_bwd)
-add_custom_target(${TEST_NAME} DEPENDS ${TEST_NAME}_fwd ${TEST_NAME}_bwd)
 
-# Umbrella target to build and run all ck_tile fmha tests
-# Usage: ninja ck_tile_fmha_tests
-add_custom_target(ck_tile_fmha_tests
-    COMMAND ${CMAKE_CTEST_COMMAND} --output-on-failure -C ${CMAKE_CFG_INTDIR} -L "CK_TILE_FMHA_TESTS"
-    DEPENDS ${TEST_NAME}
-    USES_TERMINAL
-    COMMENT "Running all ck_tile fmha tests..."
-)
+# SageAttention V3 preprocessing tests (gfx950 only)
+if("gfx950" IN_LIST GPU_TARGETS)
+    set(sa3_preprocess_test "test_ck_tile_fmha_sageattn_v3_preprocess")
+    add_gtest_executable(${sa3_preprocess_test} test_fmha_sageattn_preprocess.cpp)
+    target_compile_definitions(${sa3_preprocess_test} PRIVATE CK_USE_NATIVE_MX_SUPPORT=1)
+    get_test_property(${sa3_preprocess_test} LABELS COMMON_LABELS)
+    set_tests_properties(${sa3_preprocess_test}
+        PROPERTIES LABELS "${COMMON_LABELS};SMOKE_TEST;${TEST_NAME}")
+endif()
+
+add_custom_target(${TEST_NAME} DEPENDS ${TEST_NAME}_fwd ${TEST_NAME}_bwd)
