@@ -536,7 +536,7 @@ template <class Derived,
           class Problem,
           class InvokeParams,
           class Inner,
-          bool IsTunable = std::is_base_of<TunableSolverTrait, Base>>
+          bool IsTunable = std::is_base_of<TunableSolverTrait, Base>::value>
 struct TransposingSolverGetSolution;
 
 // Forward declaration
@@ -606,12 +606,12 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
                                                Problem,
                                                InvokeParams,
                                                Inner,
-                                               std::is_base_of<TunableSolverTrait, Base>;
+                                               std::is_base_of<TunableSolverTrait, Base>::value>;
 
     using TransposeDescriptor = ProblemTensorTransposeDescriptor<Problem, InvokeParams>;
 
     /// TransposingSolver always needs workspace for transpose buffers.
-    bool MayNeedWorkspace() const override { return true; }
+    bool MayNeedWorkspace() const { return true; }
 
     /// Convert from API invoke params to TransposingSolver invoke params.
     /// Override in derived class if API passes a different type than InvokeParams.
@@ -646,7 +646,7 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
     }
 
     // Check applicability for transposing solvers that wraps an inner solver
-    bool IsApplicable(const ExecutionContext& ctx, const Problem& problem) const override
+    bool IsApplicable(const ExecutionContext& ctx, const Problem& problem) const
     {
         const auto transpose_solvers = Derived::GetTransposeSolversMap();
         auto any_difference          = false;
@@ -706,7 +706,7 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
         return inner_applicable;
     }
 
-    std::size_t GetWorkspaceSize(const ExecutionContext& ctx, const Problem& problem) const override
+    std::size_t GetWorkspaceSize(const ExecutionContext& ctx, const Problem& problem) const
     {
         // Use Derived::Transpose to allow derived classes to override (CRTP pattern)
         const auto transposed_problem = Derived::Transpose(problem);
@@ -723,14 +723,14 @@ struct TransposingSolver : TransposingSolverGetSolution<Derived, Base, Problem, 
         return ws_size;
     }
 
-    bool IsDynamic() const override
+    bool IsDynamic() const
     {
         // Delegate to inner solver's IsDynamic() to ensure transposed solvers
         // are included in dynamic solver searches (Find/Search mode)
         return Inner{}.IsDynamic();
     }
 
-    float GetWti(const ExecutionContext& ctx, const Problem& problem) const override
+    float GetWti(const ExecutionContext& ctx, const Problem& problem) const
     {
         // Delegate to inner solver's GetWti() to ensure transposed solvers
         // are included in WTI fallback path when TunaNet doesn't predict them
