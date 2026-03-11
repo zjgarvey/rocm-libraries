@@ -27,7 +27,7 @@
 #include <iostream>
 #include <string>
 
-#define CURAND_CALL(condition)                                                                \
+#define CURAND_CHECK(condition)                                                                \
     do                                                                                        \
     {                                                                                         \
         curandStatus_t status_ = condition;                                                   \
@@ -40,7 +40,7 @@
     }                                                                                         \
     while(0)
 
-#define CUDA_CALL(condition)                                                               \
+#define CUDA_CHECK(condition)                                                               \
     do                                                                                     \
     {                                                                                      \
         cudaError_t error_ = condition;                                                    \
@@ -76,3 +76,8 @@ inline std::string engine_name(const curandRngType rng_type)
     }
     // clang-format on
 }
+
+PRIMBENCH_REGISTER_TYPE(uint32_t, "u32")
+PRIMBENCH_REGISTER_TYPE(unsigned long long, "u64")
+PRIMBENCH_REGISTER_TYPE(float, "f32")
+PRIMBENCH_REGISTER_TYPE(double, "f64")
