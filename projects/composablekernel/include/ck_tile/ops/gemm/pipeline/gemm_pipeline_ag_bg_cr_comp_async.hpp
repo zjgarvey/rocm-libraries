@@ -461,16 +461,6 @@ struct GemmPipelineAgBgCrCompAsync : public BaseGemmPipelineAgBgCrCompAsync<Prob
 
             // write to LDS window(0) must complete before the local prefetch
             block_sync_lds_direct_load();
-            if(blockIdx.x == 0)
-            {
-                for(int i = 0; i < 32; i++)
-                {
-                    auto offset = i * 256 + threadIdx.x;
-                    printf("tid: %03u, %f\n",
-                           threadIdx.x,
-                           static_cast<float>(a_lds_store_block0.get_buffer_view()[offset]));
-                }
-            }
             // read A(0), B(0) from LDS window(0) to pipeline registers(0)
             Base::LocalPrefetch(a_block_tile0, a_lds_ld_window0, is_a_load_tr_v);
             Base::LocalPrefetch(b_block_tile0, b_lds_ld_window0, is_b_load_tr_v);
