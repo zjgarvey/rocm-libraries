@@ -542,7 +542,7 @@ load_tile_transpose(const tile_window_with_static_distribution<BottomTensorView_
  * @tparam BottomTensorView_      The input tensor view (may have different data type than output).
  * @tparam WindowLengths_         The type representing the window lengths.
  * @tparam TileDistribution_      The type representing the tile distribution for input.
- * @tparam NumCoord               The number of coordinates (dimensions).
+ * @tparam NumCoord_              The number of coordinates (dimensions).
  * @tparam Policy                 The transpose policy (should validate against input type).
  *
  * @note
