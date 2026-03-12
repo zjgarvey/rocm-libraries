@@ -20,8 +20,6 @@
 
 #include "benchmark_rocrand_utils.hpp"
 
-#include "benchmark_occupancy_helper.hpp"
-
 #include <hip/hip_runtime.h>
 #include <rocrand/rocrand.h>
 #include <rocrand/rocrand_kernel.h>
@@ -30,20 +28,6 @@
 #include <algorithm>
 #include <numeric>
 #include <optional>
-
-// Copied from rocrand.h. Default maximum thread count for most generators.
-// Higher values (like 1024) typically cause register pressure and slowdowns
-// in state-heavy generators like Sobol.
-#ifndef ROCRAND_DEFAULT_MAX_BLOCK_SIZE
-    #define ROCRAND_DEFAULT_MAX_BLOCK_SIZE 256
-#endif
-
-// Specifically for Threefry.
-// Threefry has very low register usage, so 1024 threads
-// helps hide memory latency better.
-#ifndef ROCRAND_THREEFRY_MAX_BLOCK_SIZE
-    #define ROCRAND_THREEFRY_MAX_BLOCK_SIZE 1024
-#endif
 
 enum distribution
 {
@@ -77,9 +61,7 @@ constexpr size_t next_power2(size_t x)
     return power;
 }
 
-template<typename EngineState,
-         typename std::enable_if<
-             !std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
+template<typename EngineState>
 __global__ __launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
 void init_kernel(EngineState*             states,
                  const unsigned long long seed,
@@ -91,47 +73,9 @@ void init_kernel(EngineState*             states,
     states[state_id] = state;
 }
 
-template<typename EngineState,
-         typename std::enable_if<
-             std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
-__global__ __launch_bounds__(ROCRAND_THREEFRY_MAX_BLOCK_SIZE)
-void init_kernel(EngineState*             states,
-                 const unsigned long long seed,
-                 const unsigned long long offset)
-{
-    const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
-    EngineState        state;
-    rocrand_init(seed, state_id, offset, &state);
-    states[state_id] = state;
-}
-
-template<typename EngineState,
-         typename T,
-         typename Generator,
-         typename std::enable_if<
-             !std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
-__global__ __launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
-void generate_kernel(EngineState* states, T* data, const size_t size, Generator generator)
-{
-    const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
-    const unsigned int stride   = gridDim.x * blockDim.x;
-
-    EngineState  state = states[state_id];
-    unsigned int index = state_id;
-    while(index < size)
-    {
-        data[index] = generator(&state);
-        index += stride;
-    }
-    states[state_id] = state;
-}
-
-template<typename EngineState,
-         typename T,
-         typename Generator,
-         typename std::enable_if<
-             std::is_same<EngineState, rocrand_state_threefry2x32_20>::value>::type* = nullptr>
-__global__ __launch_bounds__(ROCRAND_THREEFRY_MAX_BLOCK_SIZE)
+template<typename EngineState, typename T, typename Generator>
+__global__
+__launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
 void generate_kernel(EngineState* states, T* data, const size_t size, Generator generator)
 {
     const unsigned int state_id = blockIdx.x * blockDim.x + threadIdx.x;
@@ -188,9 +132,9 @@ template<typename T, typename Generator>
 __global__ __launch_bounds__(ROCRAND_DEFAULT_MAX_BLOCK_SIZE)
 void generate_kernel(rocrand_state_mtgp32* states, T* data, const size_t size, Generator generator)
 {
-    const unsigned int   state_id = blockIdx.x;
-    unsigned int         index    = blockIdx.x * blockDim.x + threadIdx.x;
-    unsigned int         stride   = gridDim.x * blockDim.x;
+    const unsigned int state_id = blockIdx.x;
+    unsigned int       index    = blockIdx.x * blockDim.x + threadIdx.x;
+    unsigned int       stride   = gridDim.x * blockDim.x;
 
     __shared__
     rocrand_state_mtgp32 state;
@@ -372,38 +316,32 @@ struct runner<rocrand_state_sobol32>
 {
     rocrand_state_sobol32* states;
     size_t                 dimensions;
-    dim3                   grid_config;
-    dim3                   block_config;
 
-    runner(const size_t dims,
+    runner(const size_t dimensions,
            const size_t blocks,
            const size_t threads,
            const unsigned long long /* seed */,
            const unsigned long long offset)
     {
-        dimensions   = dims;
-        block_config = dim3(static_cast<unsigned int>(threads));
-
-        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
-        grid_config
-            = dim3(static_cast<unsigned int>(blocks_x), static_cast<unsigned int>(dimensions));
-
-        const size_t states_size = grid_config.x * grid_config.y * block_config.x;
-
-        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_sobol32)));
+        this->dimensions = dimensions;
 
         const unsigned int* h_directions;
         ROCRAND_CHECK(
             rocrand_get_direction_vectors32(&h_directions, ROCRAND_DIRECTION_VECTORS_32_JOEKUO6));
+
+        const size_t states_size = blocks * threads * dimensions;
+        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_sobol32)));
 
         unsigned int* directions;
         const size_t  size = dimensions * 32 * sizeof(unsigned int);
         HIP_CHECK(hipMalloc(&directions, size));
         HIP_CHECK(hipMemcpy(directions, h_directions, size, hipMemcpyHostToDevice));
 
-        init_sobol_kernel<<<grid_config, block_config>>>(states,
-                                                         directions,
-                                                         static_cast<unsigned int>(offset));
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        init_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads)>>>(
+            states,
+            directions,
+            static_cast<unsigned int>(offset));
 
         HIP_CHECK(hipGetLastError());
         HIP_CHECK(hipDeviceSynchronize());
@@ -416,23 +354,20 @@ struct runner<rocrand_state_sobol32>
         HIP_CHECK(hipFree(states));
     }
 
-    /**
-    * @note blocks and threads arguments are ignored. This runner uses the
-    * grid_config and block_config determined during construction to ensure
-    * valid indexing into the dimension-arranged state array.
-    */
     template<typename T, typename Generator>
-    void generate(const size_t /*blocks*/,
-                  const size_t /*threads*/,
+    void generate(const size_t     blocks,
+                  const size_t     threads,
                   hipStream_t      stream,
                   T*               data,
                   const size_t     size,
                   const Generator& generator)
     {
-        generate_sobol_kernel<<<grid_config, block_config, 0, stream>>>(states,
-                                                                        data,
-                                                                        size / dimensions,
-                                                                        generator);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        generate_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads), 0, stream>>>(
+            states,
+            data,
+            size / dimensions,
+            generator);
     }
 };
 
@@ -441,25 +376,14 @@ struct runner<rocrand_state_scrambled_sobol32>
 {
     rocrand_state_scrambled_sobol32* states;
     size_t                           dimensions;
-    dim3                             grid_config;
-    dim3                             block_config;
 
-    runner(const size_t dims,
+    runner(const size_t dimensions,
            const size_t blocks,
            const size_t threads,
            const unsigned long long /* seed */,
            const unsigned long long offset)
     {
-        dimensions   = dims;
-        block_config = dim3(static_cast<unsigned int>(threads));
-
-        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
-        grid_config
-            = dim3(static_cast<unsigned int>(blocks_x), static_cast<unsigned int>(dimensions));
-
-        const size_t states_size
-            = static_cast<size_t>(grid_config.x) * grid_config.y * block_config.x;
-        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_scrambled_sobol32)));
+        this->dimensions = dimensions;
 
         const unsigned int* h_directions;
         const unsigned int* h_constants;
@@ -468,6 +392,9 @@ struct runner<rocrand_state_scrambled_sobol32>
             rocrand_get_direction_vectors32(&h_directions,
                                             ROCRAND_SCRAMBLED_DIRECTION_VECTORS_32_JOEKUO6));
         ROCRAND_CHECK(rocrand_get_scramble_constants32(&h_constants));
+
+        const size_t states_size = blocks * threads * dimensions;
+        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_scrambled_sobol32)));
 
         unsigned int* directions;
         const size_t  directions_size = dimensions * 32 * sizeof(unsigned int);
@@ -480,7 +407,8 @@ struct runner<rocrand_state_scrambled_sobol32>
         HIP_CHECK(
             hipMemcpy(scramble_constants, h_constants, constants_size, hipMemcpyHostToDevice));
 
-        init_scrambled_sobol_kernel<<<grid_config, block_config>>>(
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        init_scrambled_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads)>>>(
             states,
             directions,
             scramble_constants,
@@ -498,23 +426,20 @@ struct runner<rocrand_state_scrambled_sobol32>
         HIP_CHECK(hipFree(states));
     }
 
-    /**
-    * @note blocks and threads arguments are ignored. This runner uses the
-    * grid_config and block_config determined during construction to ensure
-    * valid indexing into the dimension-arranged state array.
-    */
     template<typename T, typename Generator>
-    void generate(const size_t /*blocks*/,
-                  const size_t /*threads*/,
+    void generate(const size_t     blocks,
+                  const size_t     threads,
                   hipStream_t      stream,
                   T*               data,
                   const size_t     size,
                   const Generator& generator)
     {
-        generate_sobol_kernel<<<grid_config, block_config, 0, stream>>>(states,
-                                                                        data,
-                                                                        size / dimensions,
-                                                                        generator);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        generate_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads), 0, stream>>>(
+            states,
+            data,
+            size / dimensions,
+            generator);
     }
 };
 
@@ -523,36 +448,31 @@ struct runner<rocrand_state_sobol64>
 {
     rocrand_state_sobol64* states;
     size_t                 dimensions;
-    dim3                   grid_config;
-    dim3                   block_config;
 
-    runner(const size_t dims,
+    runner(const size_t dimensions,
            const size_t blocks,
            const size_t threads,
            const unsigned long long /* seed */,
            const unsigned long long offset)
     {
-        dimensions   = dims;
-        block_config = dim3(static_cast<unsigned int>(threads));
-
-        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
-        grid_config
-            = dim3(static_cast<unsigned int>(blocks_x), static_cast<unsigned int>(dimensions));
-
-        const size_t states_size
-            = static_cast<size_t>(grid_config.x) * grid_config.y * block_config.x;
-        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_sobol64)));
+        this->dimensions = dimensions;
 
         const unsigned long long* h_directions;
         ROCRAND_CHECK(
             rocrand_get_direction_vectors64(&h_directions, ROCRAND_DIRECTION_VECTORS_64_JOEKUO6));
+
+        const size_t states_size = blocks * threads * dimensions;
+        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_sobol64)));
 
         unsigned long long int* directions;
         const size_t            size = dimensions * 64 * sizeof(unsigned long long int);
         HIP_CHECK(hipMalloc(&directions, size));
         HIP_CHECK(hipMemcpy(directions, h_directions, size, hipMemcpyHostToDevice));
 
-        init_sobol_kernel<<<grid_config, block_config>>>(states, directions, offset);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        init_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads)>>>(states,
+                                                                         directions,
+                                                                         offset);
 
         HIP_CHECK(hipGetLastError());
         HIP_CHECK(hipDeviceSynchronize());
@@ -565,23 +485,20 @@ struct runner<rocrand_state_sobol64>
         HIP_CHECK(hipFree(states));
     }
 
-    /**
-    * @note blocks and threads arguments are ignored. This runner uses the
-    * grid_config and block_config determined during construction to ensure
-    * valid indexing into the dimension-arranged state array.
-    */
     template<typename T, typename Generator>
-    void generate(const size_t /*blocks*/,
-                  const size_t /*threads*/,
+    void generate(const size_t     blocks,
+                  const size_t     threads,
                   hipStream_t      stream,
                   T*               data,
                   const size_t     size,
                   const Generator& generator)
     {
-        generate_sobol_kernel<<<grid_config, block_config, 0, stream>>>(states,
-                                                                        data,
-                                                                        size / dimensions,
-                                                                        generator);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        generate_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads), 0, stream>>>(
+            states,
+            data,
+            size / dimensions,
+            generator);
     }
 };
 
@@ -590,25 +507,14 @@ struct runner<rocrand_state_scrambled_sobol64>
 {
     rocrand_state_scrambled_sobol64* states;
     size_t                           dimensions;
-    dim3                             grid_config;
-    dim3                             block_config;
 
-    runner(const size_t dims,
+    runner(const size_t dimensions,
            const size_t blocks,
            const size_t threads,
            const unsigned long long /* seed */,
            const unsigned long long offset)
     {
-        dimensions   = dims;
-        block_config = dim3(static_cast<unsigned int>(threads));
-
-        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
-        grid_config
-            = dim3(static_cast<unsigned int>(blocks_x), static_cast<unsigned int>(dimensions));
-
-        const size_t states_size
-            = static_cast<size_t>(grid_config.x) * grid_config.y * block_config.x;
-        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_scrambled_sobol64)));
+        this->dimensions = dimensions;
 
         const unsigned long long* h_directions;
         const unsigned long long* h_constants;
@@ -617,6 +523,9 @@ struct runner<rocrand_state_scrambled_sobol64>
             rocrand_get_direction_vectors64(&h_directions,
                                             ROCRAND_SCRAMBLED_DIRECTION_VECTORS_64_JOEKUO6));
         ROCRAND_CHECK(rocrand_get_scramble_constants64(&h_constants));
+
+        const size_t states_size = blocks * threads * dimensions;
+        HIP_CHECK(hipMalloc(&states, states_size * sizeof(rocrand_state_scrambled_sobol64)));
 
         unsigned long long int* directions;
         const size_t            directions_size = dimensions * 64 * sizeof(unsigned long long int);
@@ -629,10 +538,12 @@ struct runner<rocrand_state_scrambled_sobol64>
         HIP_CHECK(
             hipMemcpy(scramble_constants, h_constants, constants_size, hipMemcpyHostToDevice));
 
-        init_scrambled_sobol_kernel<<<grid_config, block_config>>>(states,
-                                                                   directions,
-                                                                   scramble_constants,
-                                                                   offset);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        init_scrambled_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads)>>>(
+            states,
+            directions,
+            scramble_constants,
+            offset);
 
         HIP_CHECK(hipGetLastError());
         HIP_CHECK(hipDeviceSynchronize());
@@ -646,23 +557,20 @@ struct runner<rocrand_state_scrambled_sobol64>
         HIP_CHECK(hipFree(states));
     }
 
-    /**
-     * @note blocks and threads arguments are ignored. This runner uses the
-     * grid_config and block_config determined during construction to ensure
-     * valid indexing into the dimension-arranged state array.
-     */
     template<typename T, typename Generator>
-    void generate(const size_t /*blocks*/,
-                  const size_t /*threads*/,
+    void generate(const size_t     blocks,
+                  const size_t     threads,
                   hipStream_t      stream,
                   T*               data,
                   const size_t     size,
                   const Generator& generator)
     {
-        generate_sobol_kernel<<<grid_config, block_config, 0, stream>>>(states,
-                                                                        data,
-                                                                        size / dimensions,
-                                                                        generator);
+        const size_t blocks_x = next_power2((blocks + dimensions - 1) / dimensions);
+        generate_sobol_kernel<<<dim3(blocks_x, dimensions), dim3(threads), 0, stream>>>(
+            states,
+            data,
+            size / dimensions,
+            generator);
     }
 };
 
@@ -855,28 +763,21 @@ struct rocrand_device_api_benchmark : public primbench::benchmark_interface
 {
     rocrand_device_api_benchmark(Generator             generator, // TODO: REMOVE!
                                  rocrand_rng_type      engine,
-                                 size_t                input_blocks,
-                                 size_t                input_threads,
-                                 size_t                provision,
+                                 size_t                blocks,
+                                 size_t                threads,
                                  size_t                dimensions,
                                  size_t                offset,
                                  std::optional<double> poisson_lambda = std::nullopt)
         : m_generator(generator) // TODO: REMOVE!
         , m_engine(engine)
+        , m_blocks(blocks)
+        , m_threads(threads)
         , m_dimensions(dimensions)
         , m_offset(offset)
         , m_poisson_lambda(poisson_lambda)
         // MTGP32 supports a maximum of 200 states.
         , m_mtgp32_states(std::min((size_t)200, m_blocks))
     {
-        // TODO: Profile using our template parameter `Generator` instead
-        auto k_ptr = generate_kernel<State, unsigned int, generator_uint<State>>;
-
-        launch_params p = get_benchmark_launch_parameters(k_ptr, engine_name(m_engine), input_threads, input_blocks, provision);
-
-        m_blocks = p.blocks;
-        m_threads = p.threads;
-        m_occupancy = p.occupancy;
     }
 
     primbench::json meta() const override
@@ -889,8 +790,7 @@ struct rocrand_device_api_benchmark : public primbench::benchmark_interface
                         .add("cfg",
                             primbench::json{}
                                 .add("blocks", m_blocks)
-                                .add("threads", m_threads)
-                                .add("occupancy", m_occupancy));
+                                .add("threads", m_threads));
 
         if constexpr(Distribution == DISTRIBUTION_POISSON
                      || Distribution == DISTRIBUTION_DISCRETE_POISSON)
@@ -933,7 +833,6 @@ private:
     rocrand_rng_type      m_engine;
     size_t                m_blocks;
     size_t                m_threads;
-    size_t                m_occupancy;
     size_t                m_dimensions;
     size_t                m_offset;
     std::optional<double> m_poisson_lambda; // TODO: USE!
@@ -944,9 +843,8 @@ private:
     executor.queue<rocrand_device_api_benchmark<generator, State, T, Distribution>>( \
         generator(__VA_ARGS__),                                                      \
         engine,                                                                      \
-        input_blocks,                                                                      \
-        input_threads,                                                                     \
-        provision,                                                                   \
+        blocks,                                                                      \
+        threads,                                                                     \
         dimensions,                                                                  \
         offset,                                                                      \
         ##__VA_ARGS__)
@@ -1005,13 +903,10 @@ int main(int argc, char* argv[])
 {
     primbench::settings settings;
     settings.size = 128 * 1024 * 1024; // In items
-    settings.min_gpu_ms_per_batch = 1000;
-    settings.batch_window_size = 3;
     primbench::executor executor(argc, argv, settings);
 
-    auto input_blocks     = executor.get<size_t>("blocks", 0, "Number of blocks. If 0, computed automatically based on occupancy and provision");
-    auto input_threads    = executor.get<size_t>("threads", 0, "Threads per block. If 0, computed automatically to maximize occupancy");
-    auto provision  = executor.get<size_t>("provision", 1, "Number of waves per Compute Unit (multiplier for automatic block computation)");
+    auto blocks     = executor.get<size_t>("blocks", 256, "Number of blocks");
+    auto threads    = executor.get<size_t>("threads", 256, "Threads per block");
     auto dimensions = executor.get<size_t>("dimensions", 1, "Number of quasi-random dimensions");
     auto offset     = executor.get<size_t>("offset", 0, "Offset of generated pseudo-random values");
     auto poisson_lambdas
