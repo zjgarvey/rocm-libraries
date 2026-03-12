@@ -5004,7 +5004,7 @@ struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinograd3x3U final
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedConvBinWinograd3x3U>();
+        return GetSolverDbId<TransposedConvBinWinograd3x3U>();
     }
 };
 
@@ -5013,7 +5013,7 @@ struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinogradRxS final
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedConvBinWinogradRxS>();
+        return GetSolverDbId<TransposedConvBinWinogradRxS>();
     }
 };
 
@@ -5022,7 +5022,7 @@ struct MIOPEN_INTERNALS_EXPORT TransposedConvBinWinogradRxSf2x3g1 final
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedConvBinWinogradRxSf2x3g1>();
+        return GetSolverDbId<TransposedConvBinWinogradRxSf2x3g1>();
     }
 };
 template <int WinoDataH, int WinoFilterH, int WinoDataW = WinoDataH, int WinoFilterW = WinoFilterH>
@@ -5108,7 +5108,10 @@ template <int Winodata, int Winofilter>
 struct TransposedConvBinWinoRxS final
     : ConvWinogradNHWCTransposingTunableSolver<ConvBinWinoRxS<Winodata, Winofilter>>
 {
-    const std::string& SolverDbId() const;
+    const std::string& SolverDbId() const override
+    {
+        return this->template GetSolverDbId<TransposedConvBinWinoRxS<Winodata, Winofilter>>();
+    }
 };
 
 // Suppress misleading clang warnings

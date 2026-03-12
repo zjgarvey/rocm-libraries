@@ -334,7 +334,7 @@ struct TransposedPoolingFwd2d final : PoolingFwdNCHWTransposingSolver<PoolingFor
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedPoolingFwd2d>();
+        return GetSolverDbId<TransposedPoolingFwd2d>();
     }
     PoolingForward2d::PerformanceConfigType
     GetDefaultPerformanceConfig(const ExecutionContext& ctx,
@@ -361,7 +361,7 @@ struct TransposedPoolingFwdNd final : PoolingFwdNCHWTransposingSolver<PoolingFor
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedPoolingFwdNd>();
+        return GetSolverDbId<TransposedPoolingFwdNd>();
     }
     PoolingForwardNd::PerformanceConfigType
     GetDefaultPerformanceConfig(const ExecutionContext& ctx,
@@ -510,7 +510,7 @@ struct TransposedPoolingBwdNd final : PoolingBwdNCHWTransposingSolver<PoolingBac
 {
     const std::string& SolverDbId() const
     {
-        return this->template GetSolverDbId<TransposedPoolingBwdNd>();
+        return GetSolverDbId<TransposedPoolingBwdNd>();
     }
     PoolingBackwardNd::PerformanceConfigType
     GetDefaultPerformanceConfig(const ExecutionContext& ctx,
