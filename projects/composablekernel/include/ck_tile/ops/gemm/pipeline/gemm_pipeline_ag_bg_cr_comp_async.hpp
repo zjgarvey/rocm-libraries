@@ -313,25 +313,31 @@ struct GemmPipelineAgBgCrCompAsync : public BaseGemmPipelineAgBgCrCompAsync<Prob
                 Policy::template GetALdsBlockSpaceSize<Problem, ADataType>();
 
             // Create LDS store tensor views for buffer 0
-            auto a_lds_store_block0 = Policy::template GetALdsStoreTensorView<Problem, ADataType>(p_smem);
+            auto a_lds_store_block0 =
+                Policy::template GetALdsStoreTensorView<Problem, ADataType>(p_smem);
             auto b_lds_store_block0 = Policy::template GetBLdsStoreTensorView<Problem, BDataType>(
                 static_cast<void*>(static_cast<char*>(p_smem) + a_lds_block_space_size_aligned));
 
             // Create LDS store tensor views for buffer 1
-            void* p_smem_buffer1    = static_cast<char*>(p_smem) + smem_size;
-            auto a_lds_store_block1 = Policy::template GetALdsStoreTensorView<Problem, ADataType>(p_smem_buffer1);
-            auto b_lds_store_block1 = Policy::template GetBLdsStoreTensorView<Problem, BDataType>(
-                static_cast<void*>(static_cast<char*>(p_smem_buffer1) + a_lds_block_space_size_aligned));
+            void* p_smem_buffer1 = static_cast<char*>(p_smem) + smem_size;
+            auto a_lds_store_block1 =
+                Policy::template GetALdsStoreTensorView<Problem, ADataType>(p_smem_buffer1);
+            auto b_lds_store_block1 =
+                Policy::template GetBLdsStoreTensorView<Problem, BDataType>(static_cast<void*>(
+                    static_cast<char*>(p_smem_buffer1) + a_lds_block_space_size_aligned));
 
             // Create LDS load tensor views for buffer 0
-            auto a_lds_load_block0 = Policy::template GetALdsLoadTensorView<Problem, ADataType>(p_smem);
+            auto a_lds_load_block0 =
+                Policy::template GetALdsLoadTensorView<Problem, ADataType>(p_smem);
             auto b_lds_load_block0 = Policy::template GetBLdsLoadTensorView<Problem, BDataType>(
                 static_cast<void*>(static_cast<char*>(p_smem) + a_lds_block_space_size_aligned));
 
             // Create LDS load tensor views for buffer 1
-            auto a_lds_load_block1 = Policy::template GetALdsLoadTensorView<Problem, ADataType>(p_smem_buffer1);
-            auto b_lds_load_block1 = Policy::template GetBLdsLoadTensorView<Problem, BDataType>(
-                static_cast<void*>(static_cast<char*>(p_smem_buffer1) + a_lds_block_space_size_aligned));
+            auto a_lds_load_block1 =
+                Policy::template GetALdsLoadTensorView<Problem, ADataType>(p_smem_buffer1);
+            auto b_lds_load_block1 =
+                Policy::template GetBLdsLoadTensorView<Problem, BDataType>(static_cast<void*>(
+                    static_cast<char*>(p_smem_buffer1) + a_lds_block_space_size_aligned));
 
             // set up LDS tile shapes
             constexpr auto a_lds_shape = []() {
